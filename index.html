@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="EnzymeFold - Protein Point-Mutation Stability, Hydropathy & Michaelis-Menten Enzyme Kinetics Lab. Zero-backend, offline-first.">
+  <meta name="theme-color" content="#1a1a2e">
+  <title>EnzymeFold | Protein Stability & Enzyme Kinetics Lab</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128300;</text></svg>">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-icon">&#128300;</span>
+        <div class="brand-text">
+          <h1>EnzymeFold</h1>
+          <p class="tagline">Protein Stability &amp; Enzyme Kinetics Lab</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="theme-toggle" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
+          <span id="theme-icon">&#9790;</span>
+        </button>
+        <button id="demo-start" class="btn btn-primary">Guided Demo</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tab-nav" role="tablist">
+    <button class="tab-btn active" data-tab="sequence" role="tab" id="tab-sequence">Sequence Analysis</button>
+    <button class="tab-btn" data-tab="mutation" role="tab" id="tab-mutation">Mutation Impact</button>
+    <button class="tab-btn" data-tab="kinetics" role="tab" id="tab-kinetics">Enzyme Kinetics</button>
+    <button class="tab-btn" data-tab="presets" role="tab" id="tab-presets">Presets</button>
+    <button class="tab-btn" data-tab="export" role="tab" id="tab-export">Export</button>
+  </nav>
+
+  <main class="container">
+    <!-- Sequence Analysis Tab -->
+    <section id="panel-sequence" class="tab-panel active" role="tabpanel">
+      <div class="panel-header">
+        <h2>Sequence Analysis</h2>
+        <p>Enter a protein sequence to compute hydropathy, secondary structure, and physicochemical properties.</p>
+      </div>
+
+      <div class="input-group">
+        <label for="seq-input">Protein Sequence (FASTA or raw)</label>
+        <textarea id="seq-input" rows="6" placeholder="Paste a FASTA or raw amino acid sequence here...">VHLTPEEKSAVTALWGKVNVDEVGGEALGRLLVVYPWTQRFFESFGDLSTPDAVMGNPKVKAHGKKVLGAFSDGLAHLDNLKGTFATLSELHCDKLHVDPENFRLLGNVLVCVLAHHFGKEFTPPVQAAYQKVVAGVANALAHKYH</textarea>
+      </div>
+
+      <div class="controls-row">
+        <div class="control-group">
+          <label for="window-size">Hydropathy Window: <span id="window-value">9</span></label>
+          <input type="range" id="window-size" min="3" max="21" step="2" value="9">
+        </div>
+        <div class="control-group">
+          <label for="ph-input">pH: <span id="ph-value">7.0</span></label>
+          <input type="range" id="ph-input" min="1" max="14" step="0.1" value="7">
+        </div>
+        <button id="analyze-btn" class="btn btn-primary">Analyze Sequence</button>
+      </div>
+
+      <div id="sequence-results" class="results-section" style="display:none;">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">Length</span>
+            <span class="stat-value" id="stat-length">-</span>
+            <span class="stat-unit">aa</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Molecular Weight</span>
+            <span class="stat-value" id="stat-mw">-</span>
+            <span class="stat-unit">Da</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Isoelectric Point</span>
+            <span class="stat-value" id="stat-pi">-</span>
+            <span class="stat-unit">pI</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">GRAVY Score</span>
+            <span class="stat-value" id="stat-gravy">-</span>
+            <span class="stat-unit">hydropathy</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Net Charge</span>
+            <span class="stat-value" id="stat-charge">-</span>
+            <span class="stat-unit">at pH <span id="stat-ph">7.0</span></span>
+          </div>
+        </div>
+
+        <div class="chart-section" id="hydropathy-chart">
+          <h3>Kyte-Doolittle Hydropathy Profile</h3>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-color hydrophobic"></span> Hydrophobic (&gt;0)</span>
+            <span class="legend-item"><span class="legend-color hydrophilic"></span> Hydrophilic (&lt;0)</span>
+          </div>
+          <svg id="hydropathy-svg" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+
+        <div class="chart-section">
+          <h3>Chou-Fasman Secondary Structure</h3>
+          <div class="ss-fractions" id="ss-fractions"></div>
+          <svg id="ss-svg" viewBox="0 0 800 60" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+
+        <div class="chart-section">
+          <h3>Amino Acid Composition</h3>
+          <div id="composition-chart"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mutation Impact Tab -->
+    <section id="panel-mutation" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Point Mutation Impact</h2>
+        <p>Compare wild-type vs mutant sequences to compute ddG stability changes and active-site disruption scores.</p>
+      </div>
+
+      <div class="mutation-inputs">
+        <div class="input-group">
+          <label for="wt-seq">Wild-Type Sequence</label>
+          <textarea id="wt-seq" rows="5" placeholder="Wild-type protein sequence..."></textarea>
+        </div>
+        <div class="input-group">
+          <label for="mut-seq">Mutant Sequence</label>
+          <textarea id="mut-seq" rows="5" placeholder="Mutant protein sequence (same length)..."></textarea>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <div class="control-group">
+          <label class="checkbox-label">
+            <input type="checkbox" id="is-active-site"> Active site residue
+          </label>
+          <label class="checkbox-label">
+            <input type="checkbox" id="is-catalytic"> Catalytic residue
+          </label>
+        </div>
+        <button id="compare-btn" class="btn btn-primary">Compare Sequences</button>
+      </div>
+
+      <div id="mutation-results" class="results-section" style="display:none;" >
+        <div id="mutation-panel">
+          <h3>Mutation Summary</h3>
+          <div class="stats-grid" id="mutation-summary"></div>
+          <div id="mutation-list"></div>
+        </div>
+
+        <div class="chart-section">
+          <h3>Hydropathy Comparison: Wild-Type vs Mutant</h3>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-color wt-color"></span> Wild-Type</span>
+            <span class="legend-item"><span class="legend-color mut-color"></span> Mutant</span>
+          </div>
+          <svg id="mutation-hydropathy-svg" viewBox="0 0 800 300" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Enzyme Kinetics Tab -->
+    <section id="panel-kinetics" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Michaelis-Menten Enzyme Kinetics</h2>
+        <p>Interactive enzyme kinetics simulator with inhibition models and Hill cooperativity.</p>
+      </div>
+
+      <div class="kinetics-controls">
+        <div class="control-group">
+          <label for="vmax-input">V<sub>max</sub>: <span id="vmax-value">100</span> &mu;mol/min</label>
+          <input type="range" id="vmax-input" min="1" max="500" step="1" value="100">
+        </div>
+        <div class="control-group">
+          <label for="km-input">K<sub>m</sub>: <span id="km-value">5.0</span> mM</label>
+          <input type="range" id="km-input" min="0.1" max="50" step="0.1" value="5">
+        </div>
+        <div class="control-group">
+          <label for="kcat-input">k<sub>cat</sub>: <span id="kcat-value">50</span> s<sup>-1</sup></label>
+          <input type="range" id="kcat-input" min="1" max="500" step="1" value="50">
+        </div>
+      </div>
+
+      <div class="inhibition-section">
+        <h3>Inhibition Model</h3>
+        <div class="controls-row">
+          <div class="control-group">
+            <label for="inhibition-type">Inhibition Type</label>
+            <select id="inhibition-type">
+              <option value="none">None (Michaelis-Menten)</option>
+              <option value="competitive">Competitive</option>
+              <option value="uncompetitive">Uncompetitive</option>
+              <option value="noncompetitive">Non-competitive</option>
+              <option value="mixed">Mixed</option>
+            </select>
+          </div>
+          <div class="control-group" id="inhibitor-conc-group" style="display:none;">
+            <label for="inhibitor-conc">[I]: <span id="inhibitor-conc-value">1.0</span> mM</label>
+            <input type="range" id="inhibitor-conc" min="0" max="20" step="0.1" value="1">
+          </div>
+          <div class="control-group" id="ki-group" style="display:none;">
+            <label for="ki-input">K<sub>i</sub>: <span id="ki-value">2.0</span> mM</label>
+            <input type="range" id="ki-input" min="0.1" max="20" step="0.1" value="2">
+          </div>
+          <div class="control-group" id="kiprime-group" style="display:none;">
+            <label for="kiprime-input">K<sub>i</sub>': <span id="kiprime-value">4.0</span> mM</label>
+            <input type="range" id="kiprime-input" min="0.1" max="20" step="0.1" value="4">
+          </div>
+        </div>
+      </div>
+
+      <div class="hill-section">
+        <h3>Hill Cooperativity</h3>
+        <div class="controls-row">
+          <div class="control-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="hill-enabled"> Enable Hill equation
+            </label>
+          </div>
+          <div class="control-group" id="hill-params" style="display:none;">
+            <label for="hill-n">n<sub>H</sub>: <span id="hill-n-value">2.0</span></label>
+            <input type="range" id="hill-n" min="0.5" max="4" step="0.1" value="2">
+          </div>
+          <div class="control-group" id="hill-k05-group" style="display:none;">
+            <label for="hill-k05">K<sub>0.5</sub>: <span id="hill-k05-value">5.0</span> mM</label>
+            <input type="range" id="hill-k05" min="0.1" max="50" step="0.1" value="5">
+          </div>
+        </div>
+      </div>
+
+      <div class="kinetics-results">
+        <div class="stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">V<sub>max</sub></span>
+            <span class="stat-value" id="kin-vmax">-</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">K<sub>m</sub></span>
+            <span class="stat-value" id="kin-km">-</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">k<sub>cat</sub>/K<sub>m</sub></span>
+            <span class="stat-value" id="kin-efficiency">-</span>
+            <span class="stat-unit">M<sup>-1</sup>s<sup>-1</sup></span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">v at [S]=K<sub>m</sub></span>
+            <span class="stat-value" id="kin-vatkM">-</span>
+          </div>
+        </div>
+
+        <div class="chart-section">
+          <h3>Michaelis-Menten Plot</h3>
+          <svg id="mm-svg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+
+        <div class="chart-section">
+          <h3>Lineweaver-Burk Plot (Double Reciprocal)</h3>
+          <svg id="lb-svg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet"></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- Presets Tab -->
+    <section id="panel-presets" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Curated Biological Presets</h2>
+        <p>Four classic examples from biochemistry and molecular medicine.</p>
+      </div>
+      <div class="presets-grid" id="presets-grid"></div>
+      <div id="preset-detail" class="preset-detail" style="display:none;">
+        <div class="preset-detail-header">
+          <h3 id="preset-detail-title"></h3>
+          <button id="preset-close" class="btn btn-icon" aria-label="Close">&times;</button>
+        </div>
+        <p id="preset-detail-desc" class="preset-desc"></p>
+        <p class="preset-ref" id="preset-detail-ref"></p>
+        <div class="preset-actions">
+          <button id="preset-load-seq" class="btn btn-primary">Load in Sequence Analyzer</button>
+          <button id="preset-load-mutation" class="btn btn-secondary">Load in Mutation Comparator</button>
+          <button id="preset-load-kinetics" class="btn btn-secondary">Load in Kinetics Simulator</button>
+        </div>
+        <div class="learning-points">
+          <h4>Learning Points</h4>
+          <ul id="preset-learning-points"></ul>
+        </div>
+      </div>
+    </section>
+
+    <!-- Export Tab -->
+    <section id="panel-export" class="tab-panel" role="tabpanel">
+      <div class="panel-header">
+        <h2>Export Data</h2>
+        <p>Download your analysis results as CSV or JSON.</p>
+      </div>
+      <div id="export-panel" class="export-grid">
+        <div class="export-card">
+          <h3>Sequence Analysis</h3>
+          <p>Export hydropathy profile, composition, and summary statistics.</p>
+          <div class="export-buttons">
+            <button class="btn btn-secondary" data-export="hydropathy-csv">Hydropathy CSV</button>
+            <button class="btn btn-secondary" data-export="composition-csv">Composition CSV</button>
+            <button class="btn btn-secondary" data-export="sequence-json">Full JSON</button>
+          </div>
+        </div>
+        <div class="export-card">
+          <h3>Mutation Analysis</h3>
+          <p>Export ddG values, disruption scores, and component breakdowns.</p>
+          <div class="export-buttons">
+            <button class="btn btn-secondary" data-export="mutations-csv">Mutations CSV</button>
+            <button class="btn btn-secondary" data-export="mutation-json">Full JSON</button>
+          </div>
+        </div>
+        <div class="export-card">
+          <h3>Kinetics Data</h3>
+          <p>Export velocity curves and Lineweaver-Burk transformation data.</p>
+          <div class="export-buttons">
+            <button class="btn btn-secondary" data-export="kinetics-csv">Velocity Curve CSV</button>
+            <button class="btn btn-secondary" data-export="lb-csv">Lineweaver-Burk CSV</button>
+            <button class="btn btn-secondary" data-export="kinetics-json">Full JSON</button>
+          </div>
+        </div>
+      </div>
+      <div id="export-status" class="export-status"></div>
+    </section>
+  </main>
+
+  <!-- Guided Demo Overlay -->
+  <div id="demo-overlay" class="demo-overlay" style="display:none;">
+    <div class="demo-tooltip" id="demo-tooltip">
+      <div class="demo-step-indicator">
+        Step <span id="demo-step-num">1</span> of 6
+      </div>
+      <h3 id="demo-title"></h3>
+      <p id="demo-description"></p>
+      <div class="demo-actions">
+        <button id="demo-prev" class="btn btn-secondary">Previous</button>
+        <button id="demo-next" class="btn btn-primary">Next</button>
+        <button id="demo-skip" class="btn btn-ghost">Skip Tour</button>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <p>
+      EnzymeFold | Zero-backend, offline-first protein analysis lab
+      | <a href="https://github.com/draarivpatel-ui/enzymefold" target="_blank" rel="noopener">GitHub</a>
+      | AI-assisted development disclosed in README
+    </p>
+    <p class="footer-small">Built for BioDiscovery Hackathon 2026. All computations run locally in your browser.</p>
+  </footer>
+
+  <script src="bundle.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
