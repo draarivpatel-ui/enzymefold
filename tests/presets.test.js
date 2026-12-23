@@ -282,9 +282,8 @@ describe('Guided Demo', () => {
       assert.ok(typeof step.step === 'number');
       assert.ok(step.title);
       assert.ok(step.description);
-      assert.ok(step.action);
-      assert.ok(step.target);
-      assert.ok(step.actionLabel);
+      assert.ok(step.demoAction, 'missing demoAction');
+      assert.ok(step.demoAction.type, 'missing demoAction.type');
     }
   });
 
@@ -302,7 +301,7 @@ describe('Guided Demo', () => {
 
   test('step 4 references mutation analysis', () => {
     const desc = GUIDED_DEMO[3].description.toLowerCase();
-    assert.ok(desc.includes('mutation') || desc.includes('ddg'));
+    assert.ok(desc.includes('mutation') || desc.includes('stability'));
   });
 
   test('step 5 references kinetics', () => {
@@ -319,23 +318,55 @@ describe('Guided Demo', () => {
     assert.deepStrictEqual(demo, GUIDED_DEMO);
   });
 
-  test('actions are valid types', () => {
-    const validActions = ['click', 'scroll', 'none'];
+  test('demoAction types are valid', () => {
+    const validTypes = ['tab', 'preset'];
     for (const step of GUIDED_DEMO) {
-      assert.ok(validActions.includes(step.action), `Invalid action: ${step.action}`);
+      assert.ok(validTypes.includes(step.demoAction.type), `Invalid demoAction type: ${step.demoAction.type}`);
+    }
+  });
+
+  test('tab actions reference valid tabs', () => {
+    const validTabs = ['sequence', 'mutation', 'kinetics', 'presets', 'export'];
+    for (const step of GUIDED_DEMO) {
+      if (step.demoAction.type === 'tab') {
+        assert.ok(validTabs.includes(step.demoAction.tab), `Invalid tab: ${step.demoAction.tab}`);
+      }
+    }
+  });
+
+  test('preset actions reference valid presets and load targets', () => {
+    const validPresets = ['sickleCell', 'g6pd', 'lysozyme', 'lactase'];
+    const validLoadInto = ['sequence', 'mutation', 'kinetics'];
+    for (const step of GUIDED_DEMO) {
+      if (step.demoAction.type === 'preset') {
+        assert.ok(validPresets.includes(step.demoAction.presetId), `Invalid presetId: ${step.demoAction.presetId}`);
+        assert.ok(validLoadInto.includes(step.demoAction.loadInto), `Invalid loadInto: ${step.demoAction.loadInto}`);
+      }
     }
   });
 
   test('highlight targets reference valid element IDs', () => {
     // These are the IDs used in index.html
     const validTargets = [
-      null, 'preset-sickleCell', 'hydropathy-chart',
+      null, 'seq-input', 'hydropathy-chart',
       'mutation-panel', 'tab-kinetics', 'export-panel',
     ];
     for (const step of GUIDED_DEMO) {
       if (step.highlight) {
         assert.ok(validTargets.includes(step.highlight), `Invalid highlight: ${step.highlight}`);
       }
+    }
+  });
+
+  test('every demo step triggers a live action (tab switch or preset load)', () => {
+    // Regression test: each step must have a demoAction that causes
+    // visible computation or tab switching, not just a scroll.
+    for (const step of GUIDED_DEMO) {
+      assert.ok(step.demoAction, `Step ${step.step} missing demoAction`);
+      assert.ok(
+        step.demoAction.type === 'tab' || step.demoAction.type === 'preset',
+        `Step ${step.step} has invalid demoAction type`
+      );
     }
   });
 });

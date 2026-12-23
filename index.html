@@ -117,7 +117,7 @@
     <section id="panel-mutation" class="tab-panel" role="tabpanel">
       <div class="panel-header">
         <h2>Point Mutation Impact</h2>
-        <p>Compare wild-type vs mutant sequences to compute ddG stability changes and active-site disruption scores.</p>
+        <p>Compare wild-type vs mutant sequences to compute a Heuristic Stability Index (illustrative, non-experimental) and active-site disruption scores.</p>
       </div>
 
       <div class="mutation-inputs">
@@ -140,7 +140,19 @@
             <input type="checkbox" id="is-catalytic"> Catalytic residue
           </label>
         </div>
+        <div class="control-group">
+          <label for="mutation-environment">Residue Environment</label>
+          <select id="mutation-environment">
+            <option value="surface">Surface-exposed</option>
+            <option value="buried">Buried (hydrophobic core)</option>
+          </select>
+        </div>
         <button id="compare-btn" class="btn btn-primary">Compare Sequences</button>
+      </div>
+
+      <div class="disclaimer-note" style="font-size:0.8rem;color:var(--text-secondary);margin:0.5rem 0;padding:0.5rem;border-left:3px solid var(--warning);background:var(--bg-tertiary);">
+        The mutation score is a <strong>Heuristic Stability Index</strong> (illustrative, non-experimental):
+        an educational physicochemical score, <strong>not</strong> an experimental folding free energy measurement.
       </div>
 
       <div id="mutation-results" class="results-section" style="display:none;" >
@@ -165,7 +177,12 @@
     <section id="panel-kinetics" class="tab-panel" role="tabpanel">
       <div class="panel-header">
         <h2>Michaelis-Menten Enzyme Kinetics</h2>
-        <p>Interactive enzyme kinetics simulator with inhibition models and Hill cooperativity.</p>
+        <p>Interactive enzyme kinetics simulator with inhibition models and Hill cooperativity. Hill and Inhibition are mutually exclusive modes.</p>
+      </div>
+
+      <div id="kinetics-mode-indicator" class="mode-indicator" style="padding:0.5rem 1rem;margin-bottom:1rem;border-radius:6px;background:var(--bg-tertiary);border-left:4px solid var(--accent);font-size:0.875rem;">
+        Active model: <strong id="kinetics-mode-name">Michaelis-Menten</strong>
+        <span id="kinetics-mode-note" style="color:var(--text-secondary);"></span>
       </div>
 
       <div class="kinetics-controls">
@@ -239,6 +256,7 @@
           <div class="stat-card">
             <span class="stat-label">K<sub>m</sub></span>
             <span class="stat-value" id="kin-km">-</span>
+            <span class="stat-unit">mM</span>
           </div>
           <div class="stat-card">
             <span class="stat-label">k<sub>cat</sub>/K<sub>m</sub></span>
@@ -258,6 +276,9 @@
 
         <div class="chart-section">
           <h3>Lineweaver-Burk Plot (Double Reciprocal)</h3>
+          <div id="lb-nonlinear-warning" style="display:none;font-size:0.8rem;color:var(--warning);padding:0.5rem;margin-bottom:0.5rem;border-left:3px solid var(--warning);background:var(--bg-tertiary);">
+            Note: For Hill cooperativity with n<sub>H</sub> != 1, the double-reciprocal plot is <strong>nonlinear</strong>. Data points show the actual Hill 1/v vs 1/[S] curve.
+          </div>
           <svg id="lb-svg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet"></svg>
         </div>
       </div>
@@ -307,7 +328,7 @@
         </div>
         <div class="export-card">
           <h3>Mutation Analysis</h3>
-          <p>Export ddG values, disruption scores, and component breakdowns.</p>
+          <p>Export stability index values, disruption scores, and component breakdowns.</p>
           <div class="export-buttons">
             <button class="btn btn-secondary" data-export="mutations-csv">Mutations CSV</button>
             <button class="btn btn-secondary" data-export="mutation-json">Full JSON</button>

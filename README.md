@@ -21,14 +21,18 @@ Repository: https://github.com/draarivpatel-ui/enzymefold
 
 ### Point Mutation Analyzer
 - Wild-type vs mutant sequence comparison
-- ddG (change in folding free energy) estimation with 5-component breakdown:
-  - Hydropathy change
-  - Side-chain volume change (steric effects)
+- Heuristic Stability Index (illustrative, non-experimental) with 5-component breakdown:
+  - Hydropathy change (direction depends on buried vs surface context)
+  - Side-chain volume change (steric effects, always a penalty for large changes)
   - Charge introduction/removal/reversal
   - Secondary structure propensity change
   - Special cases (proline kinks, disulfide bonds, glycine flexibility)
+- Context-aware scoring: buried (hydrophobic core) vs surface-exposed environments
+- Surface hydrophobicity shift detection (aggregation risk, e.g. HbS E6V)
 - Active-site disruption score with severity classification
 - Interactive hydropathy comparison chart (WT vs mutant)
+
+**Disclaimer:** The Heuristic Stability Index is an educational physicochemical score, NOT an experimental folding free energy (ddG) measurement. It is intended for learning and exploration only.
 
 ### Enzyme Kinetics Simulator
 - Michaelis-Menten equation: v = (Vmax * [S]) / (Km + [S])
@@ -37,10 +41,12 @@ Repository: https://github.com/draarivpatel-ui/enzymefold
 - Non-competitive inhibition (Vmax decreases, Km unchanged)
 - Mixed inhibition (independent Ki and Ki' parameters)
 - Hill cooperativity (nH > 1 positive, nH < 1 negative)
-- Catalytic efficiency (kcat/Km) calculation
+- Hill and Inhibition are mutually exclusive modes with a clear mode indicator
+- Catalytic efficiency (kcat/Km) with correct mM-to-M unit conversion (displayed in M^-1 s^-1)
 - Interactive SVG Michaelis-Menten velocity plot
-- Interactive SVG Lineweaver-Burk double-reciprocal plot
+- Interactive SVG Lineweaver-Burk double-reciprocal plot (nonlinear warning for Hill nH != 1)
 - Real-time parameter adjustment with sliders
+- All outputs (curve, Lineweaver-Burk, v at [S]=Km) computed from the same active model
 
 ### Curated Biological Presets
 1. Hemoglobin Beta E6V (Sickle Cell) - Pauling et al. 1949
@@ -110,7 +116,7 @@ Requirements: Node.js >= 18.0.0
 # Clone the repository
 # git clone https://github.com/draarivpatel-ui/enzymefold.git
 
-# Run tests (361 tests)
+# Run tests (393 tests)
 npm test
 
 # Run syntax and dependency checks
@@ -122,7 +128,7 @@ npm run build
 
 ## Testing
 
-The project includes 361 deterministic unit tests covering:
+The project includes 393 deterministic unit tests covering:
 
 - Amino acid table completeness and exact values (80+ tests)
 - Kyte-Doolittle hydropathy values for all 20 amino acids
@@ -135,21 +141,25 @@ The project includes 361 deterministic unit tests covering:
 - GRAVY score calculation
 - Chou-Fasman secondary structure prediction
 - Molecular weight with peptide bond correction
-- Point mutation ddG component breakdown
+- Point mutation Heuristic Stability Index component breakdown
+- Context-aware mutation scoring (buried vs surface)
+- Cavity-creating mutation sign correctness
 - Active-site disruption scoring
 - Full sequence analysis pipeline
 - Wild-type vs mutant comparison
 - Michaelis-Menten exact values
 - Competitive, uncompetitive, non-competitive, and mixed inhibition
 - Hill equation with various coefficients
+- Hill/inhibition mutual exclusivity enforcement
+- Model consistency across curve, Lineweaver-Burk, and vAtKm
 - Lineweaver-Burk transformation and linear regression
-- Catalytic efficiency calculation
+- Catalytic efficiency with mM-to-M unit conversion
 - Velocity curve generation
 - Kinetics comparison and interpretation
 - CSV escaping and formatting
 - JSON serialization
 - Preset data integrity
-- Guided demo structure
+- Guided demo structure with live actions
 
 All tests are deterministic with no randomness, network calls, or time dependencies.
 
@@ -178,7 +188,7 @@ This project was developed with AI assistance. The AI agent (Mistral Vibe, power
 
 All scientific algorithms, formulas, and reference data were specified by the human developer and verified against published literature. The AI agent acted as a coding assistant under human direction. All code was reviewed and tested by the human developer.
 
-The ddG (change in folding free energy) model is a simplified empirical approximation for educational purposes. It is not a substitute for experimental measurement or computational tools like FoldX or Rosetta. The kinetic parameters in the presets are illustrative values for demonstration, not experimentally measured constants.
+The Heuristic Stability Index (mutation score) is a simplified empirical approximation for educational purposes. It is an illustrative physicochemical score, NOT an experimental folding free energy (ddG) measurement. It is not a substitute for experimental measurement or computational tools like FoldX or Rosetta. The kinetic parameters in the presets are illustrative values for demonstration, not experimentally measured constants.
 
 ## License
 

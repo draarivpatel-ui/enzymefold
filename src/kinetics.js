@@ -100,13 +100,18 @@ function hillEquation(S, Vmax, K05, nH) {
 
 /**
  * Catalytic efficiency kcat/Km.
- * @param {number} kcat - Turnover number (1/s)
- * @param {number} Km - Michaelis constant (M)
+ * Km is provided in mM (millimolar) as entered in the UI.
+ * The result is expressed in M^-1 s^-1, so Km is converted from mM to M.
+ * @param {number} kcat - Turnover number (s^-1)
+ * @param {number} Km_mM - Michaelis constant (mM)
  * @returns {number} Catalytic efficiency (M^-1 s^-1)
+ *
+ * Example: kcat=50 s^-1, Km=5.0 mM -> 50 / (5.0 * 1e-3) = 10,000 M^-1 s^-1
  */
-function catalyticEfficiency(kcat, Km) {
-  if (Km <= 0) throw new Error('Km must be positive');
-  return kcat / Km;
+function catalyticEfficiency(kcat, Km_mM) {
+  if (Km_mM <= 0) throw new Error('Km must be positive');
+  const Km_M = Km_mM * 1e-3; // Convert mM to M
+  return kcat / Km_M;
 }
 
 /**
@@ -120,18 +125,30 @@ function vmaxFromKcat(kcat, enzymeConc) {
 /**
  * Lineweaver-Burk linear transformation data.
  * 1/v = (Km/Vmax) * (1/[S]) + 1/Vmax
+ *
+ * Hill and inhibition are mutually exclusive modes. When Hill is active
+ * with nH != 1, the double-reciprocal plot is nonlinear; the returned
+ * points are computed from the Hill equation and `isNonlinear` is true.
+ *
  * @param {number[]} substrateConc - Array of [S] values
  * @param {number} Vmax - Maximum velocity
  * @param {number} Km - Michaelis constant
  * @param {object} inhibition - Optional { type, I, Ki, KiPrime }
- * @returns {object} { points: [{x: 1/[S], y: 1/v}], slope, yIntercept, xIntercept }
+ * @param {object} hill - Optional { K05, nH }
+ * @returns {object} { points, slope, yIntercept, xIntercept, apparentKm, apparentVmax, isNonlinear, model }
  */
-function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
+function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null, hill = null) {
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes');
+  }
+
   const points = [];
   for (const S of substrateConc) {
     if (S <= 0) continue; // Skip zero to avoid division by zero
     let v;
-    if (inhibition) {
+    if (hill) {
+      v = hillEquation(S, Vmax, hill.K05, hill.nH);
+    } else if (inhibition) {
       const { type, I, Ki, KiPrime } = inhibition;
       if (type === 'competitive') {
         v = competitiveInhibition(S, Vmax, Km, I, Ki);
@@ -152,12 +169,29 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
     }
   }
 
-  // Compute linear regression for slope and intercept
-  // 1/v = (Km/Vmax) * (1/[S]) + 1/Vmax
-  // For inhibited reactions, use apparent values
+  // Compute slope and intercept for the active model.
+  // For Hill with nH != 1 the LB plot is nonlinear; we still report
+  // the K05-based asymptotic values and flag isNonlinear=true.
   let slope, yIntercept;
+  let isNonlinear = false;
+  let model = 'michaelis-menten';
 
-  if (inhibition) {
+  if (hill) {
+    model = 'hill';
+    if (hill.nH === 1) {
+      // nH=1 reduces to Michaelis-Menten with Km = K05
+      slope = hill.K05 / Vmax;
+      yIntercept = 1 / Vmax;
+    } else {
+      isNonlinear = true;
+      // Asymptotic estimates: at very low [S], 1/v ~ (K05^nH / Vmax) * (1/[S])^nH
+      // which is nonlinear in 1/[S]. We report the limiting low-[S] slope
+      // scaled to the K05 reference point for display purposes.
+      slope = hill.K05 / Vmax;
+      yIntercept = 1 / Vmax;
+    }
+  } else if (inhibition) {
+    model = 'inhibition';
     const { type, I, Ki, KiPrime } = inhibition;
     if (type === 'competitive') {
       const alpha = 1 + I / Ki;
@@ -172,6 +206,9 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
       const alphaPrime = 1 + I / (KiPrime ?? Ki);
       slope = (Km * alpha) / Vmax;
       yIntercept = alphaPrime / Vmax;
+    } else {
+      slope = Km / Vmax;
+      yIntercept = 1 / Vmax;
     }
   } else {
     slope = Km / Vmax;
@@ -187,11 +224,14 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
     xIntercept,
     apparentKm: -1 / xIntercept,
     apparentVmax: 1 / yIntercept,
+    isNonlinear,
+    model,
   };
 }
 
 /**
  * Generate velocity curve data for plotting.
+ * Hill and inhibition are mutually exclusive modes.
  * @param {object} params - { Vmax, Km, inhibition, hill: { K05, nH }, range: [min, max], points }
  * @returns {object} { substrate: number[], velocity: number[] }
  */
@@ -204,6 +244,10 @@ function velocityCurve(params) {
     range = [0, 10],
     numPoints = 100,
   } = params;
+
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes');
+  }
 
   const [minS, maxS] = range;
   const substrate = [];
@@ -240,6 +284,9 @@ function velocityCurve(params) {
 
 /**
  * Full kinetics analysis report.
+ * Hill cooperativity and inhibition are mutually exclusive modes.
+ * All outputs (curve, Lineweaver-Burk, vAtKm, apparent values) are computed
+ * from the SAME active model.
  * @param {object} params - Kinetics parameters
  * @returns {object} Complete kinetics report
  */
@@ -254,9 +301,35 @@ function analyzeKinetics(params) {
     substrateRange = [0, 10],
   } = params;
 
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes. Disable one to use the other.');
+  }
+
   const actualVmax = kcat !== null && enzymeConc !== null
     ? vmaxFromKcat(kcat, enzymeConc)
     : Vmax;
+
+  // Determine the single active model
+  const activeModel = hill ? 'hill' : inhibition ? 'inhibition' : 'michaelis-menten';
+
+  // Single velocity function for the active model, used everywhere
+  function activeVelocity(S) {
+    if (hill) {
+      return hillEquation(S, actualVmax, hill.K05, hill.nH);
+    } else if (inhibition) {
+      const { type, I, Ki, KiPrime } = inhibition;
+      if (type === 'competitive') {
+        return competitiveInhibition(S, actualVmax, Km, I, Ki);
+      } else if (type === 'uncompetitive') {
+        return uncompetitiveInhibition(S, actualVmax, Km, I, Ki);
+      } else if (type === 'mixed') {
+        return mixedInhibition(S, actualVmax, Km, I, Ki, KiPrime ?? Ki);
+      } else if (type === 'noncompetitive') {
+        return noncompetitiveInhibition(S, actualVmax, Km, I, Ki);
+      }
+    }
+    return michaelisMenten(S, actualVmax, Km);
+  }
 
   const curve = velocityCurve({
     Vmax: actualVmax,
@@ -266,16 +339,15 @@ function analyzeKinetics(params) {
     range: substrateRange,
   });
 
-  // Generate LB plot data
+  // Generate LB plot data from the SAME active model
   const lbSubstrates = [];
   for (let s = 0.5; s <= 10; s += 0.5) lbSubstrates.push(s);
-  const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition);
+  const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition, hill);
 
-  // Compute key values
-  const vAtKm = hill
-    ? hillEquation(Km, actualVmax, hill.K05, hill.nH)
-    : michaelisMenten(Km, actualVmax, Km);
+  // vAtKm: velocity at [S] = Km computed with the ACTIVE model
+  const vAtKm = activeVelocity(Km);
 
+  // Catalytic efficiency: Km is in mM, result in M^-1 s^-1
   const efficiency = kcat !== null ? catalyticEfficiency(kcat, Km) : null;
 
   return {
@@ -286,6 +358,7 @@ function analyzeKinetics(params) {
     vAtKm: Math.round(vAtKm * 10000) / 10000,
     hillCoefficient: hill?.nH ?? 1,
     inhibition: inhibition ? { ...inhibition } : null,
+    activeModel,
     curve,
     lineweaverBurk: lb,
     parameters: {

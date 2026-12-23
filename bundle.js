@@ -543,43 +543,57 @@ function molecularWeight(seq) {
 }
 
 /**
- * Compute the change in stability (ddG) for a point mutation.
+ * Compute the Heuristic Stability Index for a point mutation.
+ *
+ * IMPORTANT: This is an educational physicochemical heuristic score, NOT an
+ * experimental folding free energy (ddG) measurement. The output is an
+ * illustrative index for learning purposes only.
+ *
  * Uses a simplified empirical model based on:
- * - Hydropathy change (Kyte-Doolittle)
- * - Volume change (steric effects)
+ * - Hydropathy change (Kyte-Doolittle), direction depends on context
+ * - Volume change (steric effects, always a penalty for large |dV|)
  * - Charge change (electrostatic)
  * - Secondary structure propensity change
  *
  * @param {string} wtAA - Wild-type amino acid (single letter)
  * @param {string} mutAA - Mutant amino acid (single letter)
- * @param {object} context - { position, window, localSeq } optional context
- * @returns {object} { ddG, components: {...}, interpretation }
+ * @param {object} context - { position, buried, environment, localSeq } optional context.
+ *   buried: true if the residue is in the hydrophobic core, false if surface-exposed.
+ *   environment: 'buried' or 'surface' (alternative to buried boolean).
+ * @returns {object} { heuristicStabilityIndex, ddG (alias), components, interpretation, ... }
  */
 function mutationDDG(wtAA, mutAA, context = {}) {
   const wt = getAA(wtAA);
   const mut = getAA(mutAA);
 
-  // Component 1: Hydropathy change (weight: 0.5 kcal/mol per KD unit)
-  const dHydropathy = mut.hydropathy - wt.hydropathy;
-  const ddG_hydro = dHydropathy * 0.5;
+  // Determine structural context: buried (hydrophobic core) vs surface-exposed
+  const buried = context.buried ?? (context.environment === 'buried' ? true : context.environment === 'surface' ? false : false);
+  const environment = buried ? 'buried' : 'surface';
 
-  // Component 2: Volume change (steric clash/packing, weight: 0.02 kcal/mol per A^3)
+  // Component 1: Hydropathy change (weight: 0.5 kcal/mol per KD unit)
+  // CONTEXT-DEPENDENT DIRECTION:
+  // - Buried core: increasing hydrophobicity is STABILIZING (negative index)
+  // - Surface: increasing hydrophobicity is DESTABILIZING (positive index,
+  //   aggregation risk, e.g. HbS E6V creates a surface hydrophobic patch)
+  const dHydropathy = mut.hydropathy - wt.hydropathy;
+  const ddG_hydro = buried
+    ? -dHydropathy * 0.5  // buried: more hydrophobic = stabilizing
+    : dHydropathy * 0.5;  // surface: more hydrophobic = destabilizing (aggregation risk)
+
+  // Component 2: Volume change (steric clash/packing, weight: 0.02 per A^3)
+  // BOTH volume increases (steric clash) AND volume decreases (cavity creation,
+  // loss of packing) are DESTABILIZING. Always a positive penalty.
   const dVolume = mut.volume - wt.volume;
-  const absDVolume = Math.abs(dVolume);
-  // Large volume increases are destabilizing (steric clash)
-  // Large volume decreases are destabilizing (loss of packing)
-  const ddG_volume = dVolume > 0
-    ? dVolume * 0.03   // steric clash penalty
-    : dVolume * 0.02;  // packing loss penalty
+  const ddG_volume = Math.abs(dVolume) * 0.02; // always positive (destabilizing)
 
   // Component 3: Charge introduction/removal
   let ddG_charge = 0;
   const wtCharged = wt.sideChainType !== null;
   const mutCharged = mut.sideChainType !== null;
   if (!wtCharged && mutCharged) {
-    ddG_charge = 1.5; // Introducing charge in hydrophobic env is destabilizing
+    ddG_charge = buried ? 2.0 : 1.0; // Introducing charge in hydrophobic core is more destabilizing
   } else if (wtCharged && !mutCharged) {
-    ddG_charge = 1.0; // Removing charge can be destabilizing
+    ddG_charge = buried ? 1.5 : 0.5; // Removing charge from buried core is destabilizing
   } else if (wtCharged && mutCharged && wt.sideChainType !== mut.sideChainType) {
     ddG_charge = 2.0; // Charge reversal is highly destabilizing
   }
@@ -597,20 +611,30 @@ function mutationDDG(wtAA, mutAA, context = {}) {
   if (wtAA === 'C' && mutAA !== 'C') ddG_special += 1.2; // Losing disulfide potential
   if (wtAA !== 'C' && mutAA === 'C') ddG_special -= 0.3; // Gaining disulfide potential
 
-  const ddG = ddG_hydro + ddG_volume + ddG_charge + ddG_ss + ddG_special;
+  const hsi = ddG_hydro + ddG_volume + ddG_charge + ddG_ss + ddG_special;
 
-  // Interpretation
+  // Interpretation (of the Heuristic Stability Index, not experimental ddG)
   let interpretation;
-  if (ddG < -1.0) interpretation = 'strongly_stabilizing';
-  else if (ddG < -0.3) interpretation = 'stabilizing';
-  else if (ddG <= 0.3) interpretation = 'neutral';
-  else if (ddG <= 1.5) interpretation = 'destabilizing';
+  if (hsi < -1.0) interpretation = 'strongly_stabilizing';
+  else if (hsi < -0.3) interpretation = 'stabilizing';
+  else if (hsi <= 0.3) interpretation = 'neutral';
+  else if (hsi <= 1.5) interpretation = 'destabilizing';
   else interpretation = 'strongly_destabilizing';
+
+  // Surface hydrophobicity shift flag (aggregation risk, e.g. HbS E6V)
+  const surfaceHydrophobicShift = !buried && dHydropathy > 2.0;
+
+  const roundedHSI = Math.round(hsi * 1000) / 1000;
 
   return {
     wt: wtAA,
     mut: mutAA,
-    ddG: Math.round(ddG * 1000) / 1000,
+    // Primary field: Heuristic Stability Index (illustrative, non-experimental)
+    heuristicStabilityIndex: roundedHSI,
+    // Backward-compatible alias (same value, but NOT an experimental ddG)
+    ddG: roundedHSI,
+    isExperimental: false,
+    disclaimer: 'Heuristic Stability Index (illustrative, non-experimental). Educational physicochemical score, NOT an experimental folding free energy measurement.',
     components: {
       hydropathy: Math.round(ddG_hydro * 1000) / 1000,
       volume: Math.round(ddG_volume * 1000) / 1000,
@@ -619,6 +643,9 @@ function mutationDDG(wtAA, mutAA, context = {}) {
       special: Math.round(ddG_special * 1000) / 1000,
     },
     interpretation,
+    environment,
+    buried,
+    surfaceHydrophobicShift,
     dHydropathy: Math.round(dHydropathy * 1000) / 1000,
     dVolume: Math.round(dVolume * 1000) / 1000,
   };
@@ -740,7 +767,8 @@ function analyzeSequence(rawSeq, opts = {}) {
  * Compare wild-type vs mutant sequence.
  * @param {string} wtSeq - Wild-type sequence
  * @param {string} mutSeq - Mutant sequence
- * @param {object} opts - Analysis options
+ * @param {object} opts - Analysis options. opts.context may include
+ *   { isActiveSite, isCatalytic, buried, environment } for mutation scoring.
  * @returns {object} Comparison report
  */
 function compareSequences(wtSeq, mutSeq, opts = {}) {
@@ -751,11 +779,12 @@ function compareSequences(wtSeq, mutSeq, opts = {}) {
     throw new Error('Wild-type and mutant sequences must have the same length for point mutation comparison');
   }
 
+  const context = opts.context || {};
   const mutations = [];
   for (let i = 0; i < wt.length; i++) {
     if (wt[i] !== mut[i]) {
-      const ddg = mutationDDG(wt[i], mut[i], { position: i });
-      const disruption = activeSiteDisruption(wt[i], mut[i], opts.context || {});
+      const ddg = mutationDDG(wt[i], mut[i], { position: i, ...context });
+      const disruption = activeSiteDisruption(wt[i], mut[i], context);
       mutations.push({
         position: i + 1, // 1-indexed for display
         wt: wt[i],
@@ -903,13 +932,18 @@ function hillEquation(S, Vmax, K05, nH) {
 
 /**
  * Catalytic efficiency kcat/Km.
- * @param {number} kcat - Turnover number (1/s)
- * @param {number} Km - Michaelis constant (M)
+ * Km is provided in mM (millimolar) as entered in the UI.
+ * The result is expressed in M^-1 s^-1, so Km is converted from mM to M.
+ * @param {number} kcat - Turnover number (s^-1)
+ * @param {number} Km_mM - Michaelis constant (mM)
  * @returns {number} Catalytic efficiency (M^-1 s^-1)
+ *
+ * Example: kcat=50 s^-1, Km=5.0 mM -> 50 / (5.0 * 1e-3) = 10,000 M^-1 s^-1
  */
-function catalyticEfficiency(kcat, Km) {
-  if (Km <= 0) throw new Error('Km must be positive');
-  return kcat / Km;
+function catalyticEfficiency(kcat, Km_mM) {
+  if (Km_mM <= 0) throw new Error('Km must be positive');
+  const Km_M = Km_mM * 1e-3; // Convert mM to M
+  return kcat / Km_M;
 }
 
 /**
@@ -923,18 +957,30 @@ function vmaxFromKcat(kcat, enzymeConc) {
 /**
  * Lineweaver-Burk linear transformation data.
  * 1/v = (Km/Vmax) * (1/[S]) + 1/Vmax
+ *
+ * Hill and inhibition are mutually exclusive modes. When Hill is active
+ * with nH != 1, the double-reciprocal plot is nonlinear; the returned
+ * points are computed from the Hill equation and `isNonlinear` is true.
+ *
  * @param {number[]} substrateConc - Array of [S] values
  * @param {number} Vmax - Maximum velocity
  * @param {number} Km - Michaelis constant
  * @param {object} inhibition - Optional { type, I, Ki, KiPrime }
- * @returns {object} { points: [{x: 1/[S], y: 1/v}], slope, yIntercept, xIntercept }
+ * @param {object} hill - Optional { K05, nH }
+ * @returns {object} { points, slope, yIntercept, xIntercept, apparentKm, apparentVmax, isNonlinear, model }
  */
-function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
+function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null, hill = null) {
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes');
+  }
+
   const points = [];
   for (const S of substrateConc) {
     if (S <= 0) continue; // Skip zero to avoid division by zero
     let v;
-    if (inhibition) {
+    if (hill) {
+      v = hillEquation(S, Vmax, hill.K05, hill.nH);
+    } else if (inhibition) {
       const { type, I, Ki, KiPrime } = inhibition;
       if (type === 'competitive') {
         v = competitiveInhibition(S, Vmax, Km, I, Ki);
@@ -955,12 +1001,29 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
     }
   }
 
-  // Compute linear regression for slope and intercept
-  // 1/v = (Km/Vmax) * (1/[S]) + 1/Vmax
-  // For inhibited reactions, use apparent values
+  // Compute slope and intercept for the active model.
+  // For Hill with nH != 1 the LB plot is nonlinear; we still report
+  // the K05-based asymptotic values and flag isNonlinear=true.
   let slope, yIntercept;
+  let isNonlinear = false;
+  let model = 'michaelis-menten';
 
-  if (inhibition) {
+  if (hill) {
+    model = 'hill';
+    if (hill.nH === 1) {
+      // nH=1 reduces to Michaelis-Menten with Km = K05
+      slope = hill.K05 / Vmax;
+      yIntercept = 1 / Vmax;
+    } else {
+      isNonlinear = true;
+      // Asymptotic estimates: at very low [S], 1/v ~ (K05^nH / Vmax) * (1/[S])^nH
+      // which is nonlinear in 1/[S]. We report the limiting low-[S] slope
+      // scaled to the K05 reference point for display purposes.
+      slope = hill.K05 / Vmax;
+      yIntercept = 1 / Vmax;
+    }
+  } else if (inhibition) {
+    model = 'inhibition';
     const { type, I, Ki, KiPrime } = inhibition;
     if (type === 'competitive') {
       const alpha = 1 + I / Ki;
@@ -975,6 +1038,9 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
       const alphaPrime = 1 + I / (KiPrime ?? Ki);
       slope = (Km * alpha) / Vmax;
       yIntercept = alphaPrime / Vmax;
+    } else {
+      slope = Km / Vmax;
+      yIntercept = 1 / Vmax;
     }
   } else {
     slope = Km / Vmax;
@@ -990,11 +1056,14 @@ function lineweaverBurk(substrateConc, Vmax, Km, inhibition = null) {
     xIntercept,
     apparentKm: -1 / xIntercept,
     apparentVmax: 1 / yIntercept,
+    isNonlinear,
+    model,
   };
 }
 
 /**
  * Generate velocity curve data for plotting.
+ * Hill and inhibition are mutually exclusive modes.
  * @param {object} params - { Vmax, Km, inhibition, hill: { K05, nH }, range: [min, max], points }
  * @returns {object} { substrate: number[], velocity: number[] }
  */
@@ -1007,6 +1076,10 @@ function velocityCurve(params) {
     range = [0, 10],
     numPoints = 100,
   } = params;
+
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes');
+  }
 
   const [minS, maxS] = range;
   const substrate = [];
@@ -1043,6 +1116,9 @@ function velocityCurve(params) {
 
 /**
  * Full kinetics analysis report.
+ * Hill cooperativity and inhibition are mutually exclusive modes.
+ * All outputs (curve, Lineweaver-Burk, vAtKm, apparent values) are computed
+ * from the SAME active model.
  * @param {object} params - Kinetics parameters
  * @returns {object} Complete kinetics report
  */
@@ -1057,9 +1133,35 @@ function analyzeKinetics(params) {
     substrateRange = [0, 10],
   } = params;
 
+  if (hill && inhibition) {
+    throw new Error('Hill cooperativity and inhibition are mutually exclusive modes. Disable one to use the other.');
+  }
+
   const actualVmax = kcat !== null && enzymeConc !== null
     ? vmaxFromKcat(kcat, enzymeConc)
     : Vmax;
+
+  // Determine the single active model
+  const activeModel = hill ? 'hill' : inhibition ? 'inhibition' : 'michaelis-menten';
+
+  // Single velocity function for the active model, used everywhere
+  function activeVelocity(S) {
+    if (hill) {
+      return hillEquation(S, actualVmax, hill.K05, hill.nH);
+    } else if (inhibition) {
+      const { type, I, Ki, KiPrime } = inhibition;
+      if (type === 'competitive') {
+        return competitiveInhibition(S, actualVmax, Km, I, Ki);
+      } else if (type === 'uncompetitive') {
+        return uncompetitiveInhibition(S, actualVmax, Km, I, Ki);
+      } else if (type === 'mixed') {
+        return mixedInhibition(S, actualVmax, Km, I, Ki, KiPrime ?? Ki);
+      } else if (type === 'noncompetitive') {
+        return noncompetitiveInhibition(S, actualVmax, Km, I, Ki);
+      }
+    }
+    return michaelisMenten(S, actualVmax, Km);
+  }
 
   const curve = velocityCurve({
     Vmax: actualVmax,
@@ -1069,16 +1171,15 @@ function analyzeKinetics(params) {
     range: substrateRange,
   });
 
-  // Generate LB plot data
+  // Generate LB plot data from the SAME active model
   const lbSubstrates = [];
   for (let s = 0.5; s <= 10; s += 0.5) lbSubstrates.push(s);
-  const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition);
+  const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition, hill);
 
-  // Compute key values
-  const vAtKm = hill
-    ? hillEquation(Km, actualVmax, hill.K05, hill.nH)
-    : michaelisMenten(Km, actualVmax, Km);
+  // vAtKm: velocity at [S] = Km computed with the ACTIVE model
+  const vAtKm = activeVelocity(Km);
 
+  // Catalytic efficiency: Km is in mM, result in M^-1 s^-1
   const efficiency = kcat !== null ? catalyticEfficiency(kcat, Km) : null;
 
   return {
@@ -1089,6 +1190,7 @@ function analyzeKinetics(params) {
     vAtKm: Math.round(vAtKm * 10000) / 10000,
     hillCoefficient: hill?.nH ?? 1,
     inhibition: inhibition ? { ...inhibition } : null,
+    activeModel,
     curve,
     lineweaverBurk: lb,
     parameters: {
@@ -1346,6 +1448,7 @@ const PRESETS = {
 
 // ---------------------------------------------------------------------------
 // 6-Step Guided Judge Demo
+// Each step has a `demoAction` that app.js executes to show live results.
 // ---------------------------------------------------------------------------
 
 const GUIDED_DEMO = [
@@ -1354,60 +1457,48 @@ const GUIDED_DEMO = [
     title: 'Welcome to EnzymeFold',
     description:
       'EnzymeFold is a zero-backend, offline-first protein analysis lab. Everything runs in your browser using pure deterministic JavaScript. No data leaves this page. Let us walk through the key features in 6 steps.',
-    action: 'click',
-    target: 'demo-start',
-    actionLabel: 'Start the tour',
     highlight: null,
+    demoAction: { type: 'tab', tab: 'sequence' },
   },
   {
     step: 2,
     title: 'Load a Biological Preset',
     description:
-      'We have curated 4 classic biological examples. Click the Sickle Cell preset to load the hemoglobin beta chain and its E6V mutant. This is the same mutation that causes sickle cell disease.',
-    action: 'click',
-    target: 'preset-sickleCell',
-    actionLabel: 'Load Sickle Cell preset',
-    highlight: 'preset-sickleCell',
+      'We have curated 4 classic biological examples. Loading the Sickle Cell preset fills in the hemoglobin beta chain and runs the sequence analysis live. This is the same mutation that causes sickle cell disease.',
+    highlight: 'seq-input',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'sequence' },
   },
   {
     step: 3,
     title: 'Explore the Hydropathy Profile',
     description:
-      'The Kyte-Doolittle hydropathy plot shows hydrophobic (positive) and hydrophilic (negative) regions along the protein sequence. Notice how the E6V mutation changes the local hydropathy around position 6.',
-    action: 'scroll',
-    target: 'hydropathy-chart',
-    actionLabel: 'View hydropathy chart',
+      'The Kyte-Doolittle hydropathy plot shows hydrophobic (positive) and hydrophilic (negative) regions along the protein sequence. The analysis just ran live. Notice the hydrophobic regions around positions 10-20 and 85-95.',
     highlight: 'hydropathy-chart',
+    demoAction: { type: 'tab', tab: 'sequence' },
   },
   {
     step: 4,
     title: 'Analyze the Mutation Impact',
     description:
-      'Our ddG model quantifies the stability change from the mutation. The E6V substitution increases local hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization. See the component breakdown.',
-    action: 'scroll',
-    target: 'mutation-panel',
-    actionLabel: 'View mutation analysis',
+      'Switching to the Mutation tab loads the E6V mutant and runs the comparison live. The Heuristic Stability Index (illustrative, non-experimental) shows the E6V substitution increases surface hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization.',
     highlight: 'mutation-panel',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'mutation' },
   },
   {
     step: 5,
     title: 'Simulate Enzyme Kinetics',
     description:
-      'Switch to the Kinetics tab. Adjust Vmax, Km, and inhibitor concentrations with the sliders. See how competitive, uncompetitive, and mixed inhibition alter the Michaelis-Menten curve and Lineweaver-Burk plot in real time.',
-    action: 'click',
-    target: 'tab-kinetics',
-    actionLabel: 'Open Kinetics tab',
+      'Switching to the Kinetics tab loads the sickle cell kinetics preset and runs the simulation live. Adjust Vmax, Km, and inhibitor concentrations with the sliders. Hill cooperativity and inhibition are mutually exclusive modes. See how the Michaelis-Menten curve and Lineweaver-Burk plot update in real time.',
     highlight: 'tab-kinetics',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'kinetics' },
   },
   {
     step: 6,
     title: 'Export Your Results',
     description:
       'Export your analysis as CSV or JSON for further study. EnzymeFold runs entirely offline as a Progressive Web App. Thank you for exploring EnzymeFold!',
-    action: 'scroll',
-    target: 'export-panel',
-    actionLabel: 'View export options',
     highlight: 'export-panel',
+    demoAction: { type: 'tab', tab: 'export' },
   },
 ];
 

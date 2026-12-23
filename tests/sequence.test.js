@@ -432,6 +432,117 @@ describe('mutationDDG', () => {
   });
 });
 
+// ---- Heuristic Stability Index: Sign Error & Context Regression Tests ----
+describe('mutationDDG - Heuristic Stability Index Fixes', () => {
+  test('cavity-creating mutation (L->A, negative dVolume) has POSITIVE volume penalty', () => {
+    // L volume=166.7, A volume=88.6, dVolume=-78.1
+    // OLD BUG: dVolume * 0.02 = -1.562 (wrongly stabilizing)
+    // FIX: Math.abs(dVolume) * 0.02 = +1.562 (correctly destabilizing)
+    const result = mutationDDG('L', 'A');
+    assert.ok(result.dVolume < 0, 'dVolume should be negative for L->A');
+    assert.ok(result.components.volume > 0, 'Volume penalty must be POSITIVE (destabilizing) for cavity creation');
+    assert.ok(Math.abs(result.components.volume - Math.abs(result.dVolume) * 0.02) < 0.001);
+  });
+
+  test('large volume increase (G->W) has positive volume penalty', () => {
+    const result = mutationDDG('G', 'W');
+    assert.ok(result.dVolume > 0);
+    assert.ok(result.components.volume > 0);
+  });
+
+  test('volume penalty is always non-negative regardless of direction', () => {
+    // Test both directions
+    const smaller = mutationDDG('W', 'G'); // large -> small (cavity)
+    const larger = mutationDDG('G', 'W');  // small -> large (clash)
+    assert.ok(smaller.components.volume >= 0, 'Cavity creation must not be stabilizing');
+    assert.ok(larger.components.volume >= 0, 'Steric clash must not be stabilizing');
+  });
+
+  test('output includes Heuristic Stability Index framing', () => {
+    const result = mutationDDG('E', 'V');
+    assert.ok(typeof result.heuristicStabilityIndex === 'number');
+    assert.strictEqual(result.isExperimental, false);
+    assert.ok(result.disclaimer.includes('non-experimental'));
+    assert.ok(result.disclaimer.includes('NOT an experimental'));
+  });
+
+  test('ddG alias equals heuristicStabilityIndex for backward compatibility', () => {
+    const result = mutationDDG('E', 'V');
+    assert.strictEqual(result.ddG, result.heuristicStabilityIndex);
+  });
+
+  test('surface context: increasing hydrophobicity is destabilizing (E6V-like)', () => {
+    // E (hydropathy -3.5) -> V (hydropathy 4.2), dHydropathy = +7.7
+    // On surface: positive dHydropathy = destabilizing (aggregation risk)
+    const result = mutationDDG('E', 'V', { environment: 'surface', buried: false });
+    assert.strictEqual(result.environment, 'surface');
+    assert.ok(result.components.hydropathy > 0, 'Surface hydrophobicity increase should be destabilizing');
+    assert.ok(result.surfaceHydrophobicShift, 'E6V on surface should flag surface hydrophobic shift');
+  });
+
+  test('buried context: increasing hydrophobicity is stabilizing', () => {
+    // Same E->V mutation but in buried core
+    // In buried core: positive dHydropathy = stabilizing (negative contribution)
+    const result = mutationDDG('E', 'V', { environment: 'buried', buried: true });
+    assert.strictEqual(result.environment, 'buried');
+    assert.ok(result.components.hydropathy < 0, 'Buried hydrophobicity increase should be stabilizing');
+    assert.ok(!result.surfaceHydrophobicShift, 'Buried mutation should not flag surface shift');
+  });
+
+  test('buried vs surface gives opposite hydropathy signs for same mutation', () => {
+    const surface = mutationDDG('A', 'V', { buried: false });
+    const buried = mutationDDG('A', 'V', { buried: true });
+    // A->V increases hydrophobicity (1.8 -> 4.2)
+    assert.ok(surface.components.hydropathy > 0, 'Surface: more hydrophobic = destabilizing');
+    assert.ok(buried.components.hydropathy < 0, 'Buried: more hydrophobic = stabilizing');
+    assert.ok(Math.abs(surface.components.hydropathy) === Math.abs(buried.components.hydropathy));
+  });
+
+  test('hydrophobic to hydrophilic in buried core is destabilizing', () => {
+    // I (4.5) -> R (-4.5) in buried core: losing hydrophobicity is bad
+    const result = mutationDDG('I', 'R', { buried: true });
+    assert.ok(result.components.hydropathy > 0, 'Buried: losing hydrophobicity should be destabilizing');
+  });
+
+  test('hydrophobic to hydrophilic on surface is stabilizing', () => {
+    // I (4.5) -> R (-4.5) on surface: losing hydrophobicity is good
+    const result = mutationDDG('I', 'R', { buried: false });
+    assert.ok(result.components.hydropathy < 0, 'Surface: losing hydrophobicity should be stabilizing');
+  });
+
+  test('charge introduction in buried core is more destabilizing than on surface', () => {
+    const buried = mutationDDG('A', 'K', { buried: true });
+    const surface = mutationDDG('A', 'K', { buried: false });
+    assert.ok(buried.components.charge > surface.components.charge);
+  });
+
+  test('environment defaults to surface when not specified', () => {
+    const result = mutationDDG('E', 'V');
+    assert.strictEqual(result.environment, 'surface');
+    assert.strictEqual(result.buried, false);
+  });
+
+  test('environment can be set via environment string', () => {
+    const result = mutationDDG('E', 'V', { environment: 'buried' });
+    assert.strictEqual(result.environment, 'buried');
+    assert.strictEqual(result.buried, true);
+  });
+
+  test('compareSequences passes environment context to mutationDDG', () => {
+    const WT = 'VHLTPEEKSAVTALWGKV';
+    const MUT = 'VHLTPVEKSAVTALWGKV'; // E6V
+
+    const surfaceResult = compareSequences(WT, MUT, { context: { environment: 'surface' } });
+    const buriedResult = compareSequences(WT, MUT, { context: { environment: 'buried' } });
+
+    assert.strictEqual(surfaceResult.mutations[0].environment, 'surface');
+    assert.strictEqual(buriedResult.mutations[0].environment, 'buried');
+    // The hydropathy component signs should differ
+    assert.ok(surfaceResult.mutations[0].components.hydropathy > 0);
+    assert.ok(buriedResult.mutations[0].components.hydropathy < 0);
+  });
+});
+
 // ---- activeSiteDisruption ----
 describe('activeSiteDisruption', () => {
   test('returns score, factors, and severity', () => {

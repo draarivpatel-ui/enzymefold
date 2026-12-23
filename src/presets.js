@@ -164,6 +164,7 @@ const PRESETS = {
 
 // ---------------------------------------------------------------------------
 // 6-Step Guided Judge Demo
+// Each step has a `demoAction` that app.js executes to show live results.
 // ---------------------------------------------------------------------------
 
 const GUIDED_DEMO = [
@@ -172,60 +173,48 @@ const GUIDED_DEMO = [
     title: 'Welcome to EnzymeFold',
     description:
       'EnzymeFold is a zero-backend, offline-first protein analysis lab. Everything runs in your browser using pure deterministic JavaScript. No data leaves this page. Let us walk through the key features in 6 steps.',
-    action: 'click',
-    target: 'demo-start',
-    actionLabel: 'Start the tour',
     highlight: null,
+    demoAction: { type: 'tab', tab: 'sequence' },
   },
   {
     step: 2,
     title: 'Load a Biological Preset',
     description:
-      'We have curated 4 classic biological examples. Click the Sickle Cell preset to load the hemoglobin beta chain and its E6V mutant. This is the same mutation that causes sickle cell disease.',
-    action: 'click',
-    target: 'preset-sickleCell',
-    actionLabel: 'Load Sickle Cell preset',
-    highlight: 'preset-sickleCell',
+      'We have curated 4 classic biological examples. Loading the Sickle Cell preset fills in the hemoglobin beta chain and runs the sequence analysis live. This is the same mutation that causes sickle cell disease.',
+    highlight: 'seq-input',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'sequence' },
   },
   {
     step: 3,
     title: 'Explore the Hydropathy Profile',
     description:
-      'The Kyte-Doolittle hydropathy plot shows hydrophobic (positive) and hydrophilic (negative) regions along the protein sequence. Notice how the E6V mutation changes the local hydropathy around position 6.',
-    action: 'scroll',
-    target: 'hydropathy-chart',
-    actionLabel: 'View hydropathy chart',
+      'The Kyte-Doolittle hydropathy plot shows hydrophobic (positive) and hydrophilic (negative) regions along the protein sequence. The analysis just ran live. Notice the hydrophobic regions around positions 10-20 and 85-95.',
     highlight: 'hydropathy-chart',
+    demoAction: { type: 'tab', tab: 'sequence' },
   },
   {
     step: 4,
     title: 'Analyze the Mutation Impact',
     description:
-      'Our ddG model quantifies the stability change from the mutation. The E6V substitution increases local hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization. See the component breakdown.',
-    action: 'scroll',
-    target: 'mutation-panel',
-    actionLabel: 'View mutation analysis',
+      'Switching to the Mutation tab loads the E6V mutant and runs the comparison live. The Heuristic Stability Index (illustrative, non-experimental) shows the E6V substitution increases surface hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization.',
     highlight: 'mutation-panel',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'mutation' },
   },
   {
     step: 5,
     title: 'Simulate Enzyme Kinetics',
     description:
-      'Switch to the Kinetics tab. Adjust Vmax, Km, and inhibitor concentrations with the sliders. See how competitive, uncompetitive, and mixed inhibition alter the Michaelis-Menten curve and Lineweaver-Burk plot in real time.',
-    action: 'click',
-    target: 'tab-kinetics',
-    actionLabel: 'Open Kinetics tab',
+      'Switching to the Kinetics tab loads the sickle cell kinetics preset and runs the simulation live. Adjust Vmax, Km, and inhibitor concentrations with the sliders. Hill cooperativity and inhibition are mutually exclusive modes. See how the Michaelis-Menten curve and Lineweaver-Burk plot update in real time.',
     highlight: 'tab-kinetics',
+    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'kinetics' },
   },
   {
     step: 6,
     title: 'Export Your Results',
     description:
       'Export your analysis as CSV or JSON for further study. EnzymeFold runs entirely offline as a Progressive Web App. Thank you for exploring EnzymeFold!',
-    action: 'scroll',
-    target: 'export-panel',
-    actionLabel: 'View export options',
     highlight: 'export-panel',
+    demoAction: { type: 'tab', tab: 'export' },
   },
 ];
 

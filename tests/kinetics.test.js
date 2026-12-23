@@ -277,8 +277,20 @@ describe('hillEquation', () => {
 
 // ---- catalyticEfficiency ----
 describe('catalyticEfficiency', () => {
-  test('kcat/Km exact value', () => {
-    assert.strictEqual(catalyticEfficiency(100, 5), 20);
+  test('kcat/Km exact value with mM->M conversion', () => {
+    // kcat=100 s^-1, Km=5 mM = 0.005 M -> 100/0.005 = 20,000 M^-1 s^-1
+    assert.strictEqual(catalyticEfficiency(100, 5), 20000);
+  });
+
+  test('UI units regression: kcat=50 s^-1, Km=5.0 mM displays 10,000 M^-1 s^-1', () => {
+    // This is the exact scenario from the UI: Km slider in mM, kcat in s^-1,
+    // efficiency displayed in M^-1 s^-1. 50 / (5.0 * 1e-3) = 10,000
+    assert.strictEqual(catalyticEfficiency(50, 5.0), 10000);
+  });
+
+  test('UI units regression: kcat=240 s^-1, Km=0.05 mM (G6PD preset)', () => {
+    // 240 / (0.05 * 1e-3) = 240 / 0.00005 = 4,800,000 M^-1 s^-1
+    assert.strictEqual(catalyticEfficiency(240, 0.05), 4800000);
   });
 
   test('higher kcat means higher efficiency', () => {
@@ -447,9 +459,10 @@ describe('analyzeKinetics', () => {
     assert.ok(Math.abs(result.vAtKm - 50) < 0.01);
   });
 
-  test('catalytic efficiency computed when kcat provided', () => {
+  test('catalytic efficiency computed when kcat provided (mM -> M conversion)', () => {
     const result = analyzeKinetics({ Vmax: 100, Km: 5, kcat: 50, enzymeConc: 2 });
-    assert.strictEqual(result.catalyticEfficiency, 10);
+    // kcat=50 s^-1, Km=5 mM = 0.005 M -> 50/0.005 = 10,000 M^-1 s^-1
+    assert.strictEqual(result.catalyticEfficiency, 10000);
   });
 
   test('Vmax derived from kcat * [E] when both provided', () => {
@@ -534,5 +547,171 @@ describe('compareKinetics', () => {
     assert.ok(result.mutant);
     assert.strictEqual(result.wildType.Vmax, 100);
     assert.strictEqual(result.mutant.Vmax, 80);
+  });
+});
+
+// ---- Mutual Exclusivity: Hill vs Inhibition ----
+describe('Mutual Exclusivity (Hill vs Inhibition)', () => {
+  test('analyzeKinetics throws when both hill and inhibition provided', () => {
+    assert.throws(() => analyzeKinetics({
+      Vmax: 100, Km: 5,
+      hill: { K05: 5, nH: 2 },
+      inhibition: { type: 'competitive', I: 4, Ki: 2 },
+    }), /mutually exclusive/);
+  });
+
+  test('velocityCurve throws when both hill and inhibition provided', () => {
+    assert.throws(() => velocityCurve({
+      Vmax: 100, Km: 5,
+      hill: { K05: 5, nH: 2 },
+      inhibition: { type: 'competitive', I: 4, Ki: 2 },
+    }), /mutually exclusive/);
+  });
+
+  test('lineweaverBurk throws when both hill and inhibition provided', () => {
+    assert.throws(() => lineweaverBurk(
+      [1, 2, 5, 10], 100, 5,
+      { type: 'competitive', I: 4, Ki: 2 },
+      { K05: 5, nH: 2 }
+    ), /mutually exclusive/);
+  });
+
+  test('activeModel is michaelis-menten when neither hill nor inhibition', () => {
+    const result = analyzeKinetics({ Vmax: 100, Km: 5 });
+    assert.strictEqual(result.activeModel, 'michaelis-menten');
+  });
+
+  test('activeModel is hill when hill provided', () => {
+    const result = analyzeKinetics({ Vmax: 100, Km: 5, hill: { K05: 5, nH: 2 } });
+    assert.strictEqual(result.activeModel, 'hill');
+  });
+
+  test('activeModel is inhibition when inhibition provided', () => {
+    const result = analyzeKinetics({
+      Vmax: 100, Km: 5,
+      inhibition: { type: 'competitive', I: 4, Ki: 2 },
+    });
+    assert.strictEqual(result.activeModel, 'inhibition');
+  });
+});
+
+// ---- Model Consistency: curve, LB, vAtKm all from same model ----
+describe('Model Consistency Across Outputs', () => {
+  test('MM mode: curve, LB, and vAtKm all use Michaelis-Menten', () => {
+    const result = analyzeKinetics({ Vmax: 100, Km: 5 });
+    // vAtKm should be Vmax/2 = 50 for MM at [S]=Km
+    assert.ok(Math.abs(result.vAtKm - 50) < 0.01);
+    // LB points should match MM velocities
+    for (const p of result.lineweaverBurk.points) {
+      const expectedV = michaelisMenten(p.S, 100, 5);
+      assert.ok(Math.abs(p.v - expectedV) < 1e-10, `LB point v mismatch at S=${p.S}`);
+    }
+    // Curve should match MM
+    for (let i = 0; i < result.curve.substrate.length; i++) {
+      const expectedV = michaelisMenten(result.curve.substrate[i], 100, 5);
+      assert.ok(Math.abs(result.curve.velocity[i] - expectedV) < 1e-10);
+    }
+  });
+
+  test('Hill mode: curve, LB, and vAtKm all use Hill equation', () => {
+    const hill = { K05: 5, nH: 2 };
+    const result = analyzeKinetics({ Vmax: 100, Km: 5, hill });
+    assert.strictEqual(result.activeModel, 'hill');
+
+    // vAtKm uses Hill equation at [S]=Km
+    const expectedVAtKm = hillEquation(5, 100, 5, 2);
+    assert.ok(Math.abs(result.vAtKm - expectedVAtKm) < 0.01);
+
+    // LB points use Hill equation
+    for (const p of result.lineweaverBurk.points) {
+      const expectedV = hillEquation(p.S, 100, 5, 2);
+      assert.ok(Math.abs(p.v - expectedV) < 1e-10, `LB point v mismatch at S=${p.S}`);
+    }
+
+    // Curve uses Hill equation
+    for (let i = 0; i < result.curve.substrate.length; i++) {
+      const expectedV = hillEquation(result.curve.substrate[i], 100, 5, 2);
+      assert.ok(Math.abs(result.curve.velocity[i] - expectedV) < 1e-10);
+    }
+
+    // LB model flag
+    assert.strictEqual(result.lineweaverBurk.model, 'hill');
+  });
+
+  test('Hill mode with nH != 1: LB is flagged as nonlinear', () => {
+    const result = analyzeKinetics({ Vmax: 100, Km: 5, hill: { K05: 5, nH: 2.5 } });
+    assert.strictEqual(result.lineweaverBurk.isNonlinear, true);
+  });
+
+  test('Hill mode with nH = 1: LB is NOT flagged as nonlinear', () => {
+    const result = analyzeKinetics({ Vmax: 100, Km: 5, hill: { K05: 5, nH: 1 } });
+    assert.strictEqual(result.lineweaverBurk.isNonlinear, false);
+  });
+
+  test('Inhibition mode: curve, LB, and vAtKm all use inhibition function', () => {
+    const inhibition = { type: 'competitive', I: 4, Ki: 2 };
+    const result = analyzeKinetics({ Vmax: 100, Km: 5, inhibition });
+    assert.strictEqual(result.activeModel, 'inhibition');
+
+    // vAtKm uses competitive inhibition at [S]=Km
+    const expectedVAtKm = competitiveInhibition(5, 100, 5, 4, 2);
+    assert.ok(Math.abs(result.vAtKm - expectedVAtKm) < 0.01);
+
+    // LB points use competitive inhibition
+    for (const p of result.lineweaverBurk.points) {
+      const expectedV = competitiveInhibition(p.S, 100, 5, 4, 2);
+      assert.ok(Math.abs(p.v - expectedV) < 1e-10, `LB point v mismatch at S=${p.S}`);
+    }
+
+    // Curve uses competitive inhibition
+    for (let i = 0; i < result.curve.substrate.length; i++) {
+      const expectedV = competitiveInhibition(result.curve.substrate[i], 100, 5, 4, 2);
+      assert.ok(Math.abs(result.curve.velocity[i] - expectedV) < 1e-10);
+    }
+
+    assert.strictEqual(result.lineweaverBurk.model, 'inhibition');
+    assert.strictEqual(result.lineweaverBurk.isNonlinear, false);
+  });
+
+  test('vAtKm for competitive inhibition is less than Vmax/2', () => {
+    const result = analyzeKinetics({
+      Vmax: 100, Km: 5,
+      inhibition: { type: 'competitive', I: 10, Ki: 2 },
+    });
+    // With competitive inhibition, v at [S]=Km is less than Vmax/2
+    assert.ok(result.vAtKm < 50);
+  });
+
+  test('LB points match curve velocities at same [S] for all modes', () => {
+    const modes = [
+      { name: 'MM', params: { Vmax: 100, Km: 5 } },
+      { name: 'Hill', params: { Vmax: 100, Km: 5, hill: { K05: 5, nH: 3 } } },
+      { name: 'Competitive', params: { Vmax: 100, Km: 5, inhibition: { type: 'competitive', I: 4, Ki: 2 } } },
+      { name: 'Uncompetitive', params: { Vmax: 100, Km: 5, inhibition: { type: 'uncompetitive', I: 4, Ki: 2 } } },
+      { name: 'Mixed', params: { Vmax: 100, Km: 5, inhibition: { type: 'mixed', I: 4, Ki: 2, KiPrime: 4 } } },
+    ];
+
+    for (const { name, params } of modes) {
+      const result = analyzeKinetics(params);
+      // Build a map of S -> v from the curve
+      const curveMap = new Map();
+      for (let i = 0; i < result.curve.substrate.length; i++) {
+        curveMap.set(result.curve.substrate[i], result.curve.velocity[i]);
+      }
+      // Check each LB point against the curve
+      for (const p of result.lineweaverBurk.points) {
+        // Find the closest curve point
+        let closestS = null;
+        let minDiff = Infinity;
+        for (const s of curveMap.keys()) {
+          const diff = Math.abs(s - p.S);
+          if (diff < minDiff) { minDiff = diff; closestS = s; }
+        }
+        if (minDiff < 0.01) {
+          const curveV = curveMap.get(closestS);
+          assert.ok(Math.abs(p.v - curveV) < 0.01, `${name}: LB v=${p.v} != curve v=${curveV} at S=${p.S}`);
+        }
+      }
+    }
   });
 });

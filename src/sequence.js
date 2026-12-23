@@ -349,43 +349,57 @@ function molecularWeight(seq) {
 }
 
 /**
- * Compute the change in stability (ddG) for a point mutation.
+ * Compute the Heuristic Stability Index for a point mutation.
+ *
+ * IMPORTANT: This is an educational physicochemical heuristic score, NOT an
+ * experimental folding free energy (ddG) measurement. The output is an
+ * illustrative index for learning purposes only.
+ *
  * Uses a simplified empirical model based on:
- * - Hydropathy change (Kyte-Doolittle)
- * - Volume change (steric effects)
+ * - Hydropathy change (Kyte-Doolittle), direction depends on context
+ * - Volume change (steric effects, always a penalty for large |dV|)
  * - Charge change (electrostatic)
  * - Secondary structure propensity change
  *
  * @param {string} wtAA - Wild-type amino acid (single letter)
  * @param {string} mutAA - Mutant amino acid (single letter)
- * @param {object} context - { position, window, localSeq } optional context
- * @returns {object} { ddG, components: {...}, interpretation }
+ * @param {object} context - { position, buried, environment, localSeq } optional context.
+ *   buried: true if the residue is in the hydrophobic core, false if surface-exposed.
+ *   environment: 'buried' or 'surface' (alternative to buried boolean).
+ * @returns {object} { heuristicStabilityIndex, ddG (alias), components, interpretation, ... }
  */
 function mutationDDG(wtAA, mutAA, context = {}) {
   const wt = getAA(wtAA);
   const mut = getAA(mutAA);
 
-  // Component 1: Hydropathy change (weight: 0.5 kcal/mol per KD unit)
-  const dHydropathy = mut.hydropathy - wt.hydropathy;
-  const ddG_hydro = dHydropathy * 0.5;
+  // Determine structural context: buried (hydrophobic core) vs surface-exposed
+  const buried = context.buried ?? (context.environment === 'buried' ? true : context.environment === 'surface' ? false : false);
+  const environment = buried ? 'buried' : 'surface';
 
-  // Component 2: Volume change (steric clash/packing, weight: 0.02 kcal/mol per A^3)
+  // Component 1: Hydropathy change (weight: 0.5 kcal/mol per KD unit)
+  // CONTEXT-DEPENDENT DIRECTION:
+  // - Buried core: increasing hydrophobicity is STABILIZING (negative index)
+  // - Surface: increasing hydrophobicity is DESTABILIZING (positive index,
+  //   aggregation risk, e.g. HbS E6V creates a surface hydrophobic patch)
+  const dHydropathy = mut.hydropathy - wt.hydropathy;
+  const ddG_hydro = buried
+    ? -dHydropathy * 0.5  // buried: more hydrophobic = stabilizing
+    : dHydropathy * 0.5;  // surface: more hydrophobic = destabilizing (aggregation risk)
+
+  // Component 2: Volume change (steric clash/packing, weight: 0.02 per A^3)
+  // BOTH volume increases (steric clash) AND volume decreases (cavity creation,
+  // loss of packing) are DESTABILIZING. Always a positive penalty.
   const dVolume = mut.volume - wt.volume;
-  const absDVolume = Math.abs(dVolume);
-  // Large volume increases are destabilizing (steric clash)
-  // Large volume decreases are destabilizing (loss of packing)
-  const ddG_volume = dVolume > 0
-    ? dVolume * 0.03   // steric clash penalty
-    : dVolume * 0.02;  // packing loss penalty
+  const ddG_volume = Math.abs(dVolume) * 0.02; // always positive (destabilizing)
 
   // Component 3: Charge introduction/removal
   let ddG_charge = 0;
   const wtCharged = wt.sideChainType !== null;
   const mutCharged = mut.sideChainType !== null;
   if (!wtCharged && mutCharged) {
-    ddG_charge = 1.5; // Introducing charge in hydrophobic env is destabilizing
+    ddG_charge = buried ? 2.0 : 1.0; // Introducing charge in hydrophobic core is more destabilizing
   } else if (wtCharged && !mutCharged) {
-    ddG_charge = 1.0; // Removing charge can be destabilizing
+    ddG_charge = buried ? 1.5 : 0.5; // Removing charge from buried core is destabilizing
   } else if (wtCharged && mutCharged && wt.sideChainType !== mut.sideChainType) {
     ddG_charge = 2.0; // Charge reversal is highly destabilizing
   }
@@ -403,20 +417,30 @@ function mutationDDG(wtAA, mutAA, context = {}) {
   if (wtAA === 'C' && mutAA !== 'C') ddG_special += 1.2; // Losing disulfide potential
   if (wtAA !== 'C' && mutAA === 'C') ddG_special -= 0.3; // Gaining disulfide potential
 
-  const ddG = ddG_hydro + ddG_volume + ddG_charge + ddG_ss + ddG_special;
+  const hsi = ddG_hydro + ddG_volume + ddG_charge + ddG_ss + ddG_special;
 
-  // Interpretation
+  // Interpretation (of the Heuristic Stability Index, not experimental ddG)
   let interpretation;
-  if (ddG < -1.0) interpretation = 'strongly_stabilizing';
-  else if (ddG < -0.3) interpretation = 'stabilizing';
-  else if (ddG <= 0.3) interpretation = 'neutral';
-  else if (ddG <= 1.5) interpretation = 'destabilizing';
+  if (hsi < -1.0) interpretation = 'strongly_stabilizing';
+  else if (hsi < -0.3) interpretation = 'stabilizing';
+  else if (hsi <= 0.3) interpretation = 'neutral';
+  else if (hsi <= 1.5) interpretation = 'destabilizing';
   else interpretation = 'strongly_destabilizing';
+
+  // Surface hydrophobicity shift flag (aggregation risk, e.g. HbS E6V)
+  const surfaceHydrophobicShift = !buried && dHydropathy > 2.0;
+
+  const roundedHSI = Math.round(hsi * 1000) / 1000;
 
   return {
     wt: wtAA,
     mut: mutAA,
-    ddG: Math.round(ddG * 1000) / 1000,
+    // Primary field: Heuristic Stability Index (illustrative, non-experimental)
+    heuristicStabilityIndex: roundedHSI,
+    // Backward-compatible alias (same value, but NOT an experimental ddG)
+    ddG: roundedHSI,
+    isExperimental: false,
+    disclaimer: 'Heuristic Stability Index (illustrative, non-experimental). Educational physicochemical score, NOT an experimental folding free energy measurement.',
     components: {
       hydropathy: Math.round(ddG_hydro * 1000) / 1000,
       volume: Math.round(ddG_volume * 1000) / 1000,
@@ -425,6 +449,9 @@ function mutationDDG(wtAA, mutAA, context = {}) {
       special: Math.round(ddG_special * 1000) / 1000,
     },
     interpretation,
+    environment,
+    buried,
+    surfaceHydrophobicShift,
     dHydropathy: Math.round(dHydropathy * 1000) / 1000,
     dVolume: Math.round(dVolume * 1000) / 1000,
   };
@@ -546,7 +573,8 @@ function analyzeSequence(rawSeq, opts = {}) {
  * Compare wild-type vs mutant sequence.
  * @param {string} wtSeq - Wild-type sequence
  * @param {string} mutSeq - Mutant sequence
- * @param {object} opts - Analysis options
+ * @param {object} opts - Analysis options. opts.context may include
+ *   { isActiveSite, isCatalytic, buried, environment } for mutation scoring.
  * @returns {object} Comparison report
  */
 function compareSequences(wtSeq, mutSeq, opts = {}) {
@@ -557,11 +585,12 @@ function compareSequences(wtSeq, mutSeq, opts = {}) {
     throw new Error('Wild-type and mutant sequences must have the same length for point mutation comparison');
   }
 
+  const context = opts.context || {};
   const mutations = [];
   for (let i = 0; i < wt.length; i++) {
     if (wt[i] !== mut[i]) {
-      const ddg = mutationDDG(wt[i], mut[i], { position: i });
-      const disruption = activeSiteDisruption(wt[i], mut[i], opts.context || {});
+      const ddg = mutationDDG(wt[i], mut[i], { position: i, ...context });
+      const disruption = activeSiteDisruption(wt[i], mut[i], context);
       mutations.push({
         position: i + 1, // 1-indexed for display
         wt: wt[i],

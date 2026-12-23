@@ -288,10 +288,11 @@
     const mutSeq = $('mut-seq').value;
     const isActiveSite = $('is-active-site').checked;
     const isCatalytic = $('is-catalytic').checked;
+    const environment = $('mutation-environment').value;
 
     try {
       const result = Sequence.compareSequences(wtSeq, mutSeq, {
-        context: { isActiveSite, isCatalytic },
+        context: { isActiveSite, isCatalytic, environment, buried: environment === 'buried' },
       });
       state.mutationResult = result;
       renderMutationResults(result);
@@ -312,9 +313,9 @@
         <span class="stat-value">${summary.totalMutations}</span>
       </div>
       <div class="stat-card">
-        <span class="stat-label">Net ddG</span>
+        <span class="stat-label">Net Stability Index</span>
         <span class="stat-value" style="color:${summary.netDDG > 0 ? 'var(--danger)' : 'var(--success)'}">${summary.netDDG > 0 ? '+' : ''}${summary.netDDG.toFixed(2)}</span>
-        <span class="stat-unit">kcal/mol</span>
+        <span class="stat-unit">heuristic</span>
       </div>
       <div class="stat-card">
         <span class="stat-label">Max Disruption</span>
@@ -341,16 +342,19 @@
         const card = document.createElement('div');
         card.className = 'mutation-card';
         const badgeClass = 'badge-' + m.interpretation;
+        const hsi = m.heuristicStabilityIndex ?? m.ddG;
+        const envLabel = m.environment === 'buried' ? 'buried core' : 'surface';
         card.innerHTML = `
           <div class="mutation-header">
             <span class="mutation-title">${m.wt}${m.position}${m.mut}</span>
             <span class="mutation-badge ${badgeClass}">${m.interpretation.replace(/_/g, ' ')}</span>
           </div>
           <div style="font-size:0.875rem;color:var(--text-secondary);margin-bottom:0.5rem;">
-            ${AATable.AA_NAMES[m.wt]} &rarr; ${AATable.AA_NAMES[m.mut]} at position ${m.position}
+            ${AATable.AA_NAMES[m.wt]} &rarr; ${AATable.AA_NAMES[m.mut]} at position ${m.position} (${envLabel})
+            ${m.surfaceHydrophobicShift ? '<span style="color:var(--warning);font-weight:bold;"> | Surface hydrophobicity shift (aggregation risk)</span>' : ''}
           </div>
           <div style="display:flex;gap:1rem;flex-wrap:wrap;font-size:0.875rem;">
-            <span>ddG: <strong style="color:${m.ddG > 0 ? 'var(--danger)' : 'var(--success)'}">${m.ddG > 0 ? '+' : ''}${m.ddG.toFixed(2)} kcal/mol</strong></span>
+            <span>Stability Index: <strong style="color:${hsi > 0 ? 'var(--danger)' : 'var(--success)'}">${hsi > 0 ? '+' : ''}${hsi.toFixed(2)}</strong> <span style="color:var(--text-secondary);font-size:0.75rem;">(heuristic, non-experimental)</span></span>
             <span>Disruption: <strong>${m.disruption.score.toFixed(1)}</strong> (${m.disruption.severity})</span>
             <span>dHydropathy: <strong>${m.dHydropathy > 0 ? '+' : ''}${m.dHydropathy.toFixed(2)}</strong></span>
           </div>
@@ -461,6 +465,12 @@
       };
     }
 
+    // Enforce mutual exclusivity: if both would be active, Hill wins in UI
+    // (the change handlers prevent this state, but guard here too)
+    if (hill && inhibition) {
+      inhibition = null;
+    }
+
     try {
       const result = Kinetics.analyzeKinetics({
         Vmax, Km, kcat, enzymeConc, inhibition, hill,
@@ -468,8 +478,31 @@
       });
       state.kineticsResult = result;
       renderKineticsResults(result);
+      updateModeIndicator(result);
     } catch (err) {
       console.error('Kinetics error:', err);
+    }
+  }
+
+  function updateModeIndicator(result) {
+    const modeName = $('kinetics-mode-name');
+    const modeNote = $('kinetics-mode-note');
+    if (!modeName) return;
+
+    const model = result.activeModel;
+    if (model === 'hill') {
+      modeName.textContent = 'Hill Cooperativity';
+      const nH = result.hillCoefficient;
+      modeNote.textContent = nH !== 1
+        ? ' (nH=' + nH.toFixed(1) + ': sigmoidal curve, LB plot is nonlinear)'
+        : ' (nH=1: equivalent to Michaelis-Menten)';
+    } else if (model === 'inhibition') {
+      const type = result.inhibition ? result.inhibition.type : '';
+      modeName.textContent = 'Inhibition: ' + type.charAt(0).toUpperCase() + type.slice(1);
+      modeNote.textContent = '';
+    } else {
+      modeName.textContent = 'Michaelis-Menten';
+      modeNote.textContent = ' (no inhibition, no cooperativity)';
     }
   }
 
@@ -477,9 +510,15 @@
     $('kin-vmax').textContent = result.Vmax.toFixed(1);
     $('kin-km').textContent = result.Km.toFixed(2);
     $('kin-efficiency').textContent = result.catalyticEfficiency
-      ? result.catalyticEfficiency.toExponential(2)
+      ? result.catalyticEfficiency.toLocaleString(undefined, { maximumFractionDigits: 0 })
       : '-';
     $('kin-vatkM').textContent = result.vAtKm.toFixed(2);
+
+    // Show/hide nonlinear LB warning
+    const lbWarning = $('lb-nonlinear-warning');
+    if (lbWarning) {
+      lbWarning.style.display = result.lineweaverBurk.isNonlinear ? '' : 'none';
+    }
 
     renderMMPlot(result);
     renderLBPlot(result);
@@ -732,6 +771,8 @@
     const ctx = state.currentPreset.activeSiteContext;
     $('is-active-site').checked = ctx.isActiveSite;
     $('is-catalytic').checked = ctx.isCatalytic;
+    // Set environment based on preset (sickle cell E6V is surface-exposed)
+    $('mutation-environment').value = state.currentPreset.id === 'sickleCell' ? 'surface' : 'buried';
     switchTab('mutation');
     compareMutations();
   }
@@ -857,7 +898,48 @@
     state.demoActive = true;
     state.demoStep = 0;
     show($('demo-overlay'));
+    executeDemoStep();
     renderDemoStep();
+  }
+
+  function executeDemoStep() {
+    const steps = Presets.getGuidedDemo();
+    const step = steps[state.demoStep];
+    if (!step || !step.demoAction) return;
+
+    const action = step.demoAction;
+    if (action.type === 'tab') {
+      switchTab(action.tab);
+    } else if (action.type === 'preset') {
+      const preset = Presets.getPreset(action.presetId);
+      if (!preset) return;
+      state.currentPreset = preset;
+      if (action.loadInto === 'sequence') {
+        $('seq-input').value = preset.wildType.sequence;
+        switchTab('sequence');
+        analyzeSequence();
+      } else if (action.loadInto === 'mutation') {
+        $('wt-seq').value = preset.wildType.sequence;
+        $('mut-seq').value = preset.mutant.sequence;
+        const ctx = preset.activeSiteContext;
+        $('is-active-site').checked = ctx.isActiveSite;
+        $('is-catalytic').checked = ctx.isCatalytic;
+        // Sickle cell E6V is a surface-exposed residue
+        $('mutation-environment').value = preset.id === 'sickleCell' ? 'surface' : 'surface';
+        switchTab('mutation');
+        compareMutations();
+      } else if (action.loadInto === 'kinetics') {
+        const kin = preset.kinetics.wildType;
+        $('vmax-input').value = kin.Vmax;
+        $('km-input').value = kin.Km;
+        $('kcat-input').value = kin.kcat;
+        $('vmax-value').textContent = kin.Vmax;
+        $('km-value').textContent = kin.Km;
+        $('kcat-value').textContent = kin.kcat;
+        switchTab('kinetics');
+        updateKinetics();
+      }
+    }
   }
 
   function renderDemoStep() {
@@ -880,14 +962,6 @@
         target.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }
     }
-
-    // Auto-perform action
-    if (step.action === 'click' && step.target) {
-      const target = $(step.target);
-      if (target && state.demoStep > 0) {
-        // Don't auto-click on first step
-      }
-    }
   }
 
   function nextDemoStep() {
@@ -897,19 +971,14 @@
       return;
     }
     state.demoStep++;
-
-    // Perform the action for this step
-    const step = steps[state.demoStep];
-    if (step.action === 'click' && step.target) {
-      const target = $(step.target);
-      if (target) target.click();
-    }
+    executeDemoStep();
     renderDemoStep();
   }
 
   function prevDemoStep() {
     if (state.demoStep > 0) {
       state.demoStep--;
+      executeDemoStep();
       renderDemoStep();
     }
   }
@@ -956,6 +1025,18 @@
       $('inhibitor-conc-group').style.display = showInhibitor ? '' : 'none';
       $('ki-group').style.display = showInhibitor ? '' : 'none';
       $('kiprime-group').style.display = type === 'mixed' ? '' : 'none';
+
+      // Mutual exclusivity: enabling inhibition disables Hill
+      if (showInhibitor && $('hill-enabled').checked) {
+        $('hill-enabled').checked = false;
+        $('hill-params').style.display = 'none';
+        $('hill-k05-group').style.display = 'none';
+        $('hill-n').disabled = false;
+        $('hill-k05').disabled = false;
+      }
+      // Disable Hill checkbox when inhibition is active
+      $('hill-enabled').disabled = showInhibitor;
+
       updateKinetics();
     });
     $('inhibitor-conc').addEventListener('input', (e) => {
@@ -974,6 +1055,17 @@
       const enabled = e.target.checked;
       $('hill-params').style.display = enabled ? '' : 'none';
       $('hill-k05-group').style.display = enabled ? '' : 'none';
+
+      // Mutual exclusivity: enabling Hill resets inhibition to none
+      if (enabled && $('inhibition-type').value !== 'none') {
+        $('inhibition-type').value = 'none';
+        $('inhibitor-conc-group').style.display = 'none';
+        $('ki-group').style.display = 'none';
+        $('kiprime-group').style.display = 'none';
+      }
+      // Disable inhibition select when Hill is active
+      $('inhibition-type').disabled = enabled;
+
       updateKinetics();
     });
     $('hill-n').addEventListener('input', (e) => {

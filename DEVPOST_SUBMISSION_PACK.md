@@ -25,9 +25,9 @@ EnzymeFold runs entirely in the browser with no backend, no data collection, and
 
 1. Sequence Analysis: Hydropathy profiles, secondary structure prediction, isoelectric point, and compositional analysis for any protein sequence.
 
-2. Mutation Impact: Compare wild-type and mutant sequences to estimate ddG (stability change) with a 5-component breakdown and active-site disruption scoring.
+2. Mutation Impact: Compare wild-type and mutant sequences to compute a Heuristic Stability Index (illustrative, non-experimental) with a 5-component breakdown and active-site disruption scoring. Context-aware: buried core vs surface-exposed environments.
 
-3. Enzyme Kinetics: Interactive Michaelis-Menten simulator with competitive, uncompetitive, non-competitive, and mixed inhibition, plus Hill cooperativity and Lineweaver-Burk visualization.
+3. Enzyme Kinetics: Interactive Michaelis-Menten simulator with competitive, uncompetitive, non-competitive, and mixed inhibition, plus Hill cooperativity (mutually exclusive with inhibition) and Lineweaver-Burk visualization. Catalytic efficiency displayed in correct M^-1 s^-1 units.
 
 4. Curated Presets: Four classic biological examples (sickle cell hemoglobin, G6PD deficiency, lysozyme active site, lactase) with learning points and references.
 
@@ -36,7 +36,7 @@ EnzymeFold runs entirely in the browser with no backend, no data collection, and
 - Zero external runtime dependencies: No CDNs, no frameworks, no tracking
 - Offline-first: Service worker caches all assets for full offline functionality
 - Pure deterministic JavaScript: Every computation is reproducible
-- 361 unit tests: Comprehensive coverage of all scientific calculations
+- 393 unit tests: Comprehensive coverage of all scientific calculations
 - Responsive design: Works on mobile (390px) and desktop (1280px)
 - Light and dark themes: Clean editorial lab interface
 - CSV/JSON export: Download results for further analysis
@@ -56,12 +56,12 @@ All algorithms are based on published, peer-reviewed methods:
 
 ## AI-Assisted Development Disclosure
 
-This project was developed with AI assistance as permitted by the hackathon rules. The AI agent was used for code generation, test writing, and documentation under human direction. All scientific algorithms and reference data were specified and verified by the human developer against published literature. The ddG model is a simplified empirical approximation for educational purposes.
+This project was developed with AI assistance as permitted by the hackathon rules. The AI agent was used for code generation, test writing, and documentation under human direction. All scientific algorithms and reference data were specified and verified by the human developer against published literature. The Heuristic Stability Index is a simplified empirical approximation for educational purposes only; it is NOT an experimental folding free energy measurement.
 
 ## Test Results
 
-- Total tests: 361
-- Passing: 361
+- Total tests: 393
+- Passing: 393
 - Failing: 0
 - Test runner: Node.js built-in test runner (node --test)
 - All tests deterministic: no randomness, network, or time dependencies
@@ -83,7 +83,7 @@ This project was developed with AI assistance as permitted by the hackathon rule
 
 ## Future Development
 
-- Expanded ddG model with machine learning predictions
+- Expanded stability prediction model with machine learning
 - More curated presets covering additional diseases
 - 3D protein structure visualization
 - Collaborative features for classroom use
