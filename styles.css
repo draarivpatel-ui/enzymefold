@@ -242,6 +242,29 @@ body {
   font-weight: 700;
 }
 
+/* Takeaway Banner */
+.takeaway-banner {
+  margin-bottom: 1.5rem;
+  padding: 0.875rem 1.25rem;
+  border-radius: var(--radius);
+  border-left: 4px solid #0d9488;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 0.925rem;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.takeaway-banner p {
+  margin: 0;
+}
+
+[data-theme="dark"] .takeaway-banner {
+  background: #134e4a;
+  color: #99f6e4;
+  border-left-color: #2dd4bf;
+}
+
 /* Inline Errors & Notices */
 .inline-error,
 .error {
@@ -992,6 +1015,12 @@ svg {
 @media (max-width: 390px) {
   .container {
     padding: 1rem;
+  }
+
+  .takeaway-banner {
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    margin-bottom: 1rem;
   }
 
   .site-header {

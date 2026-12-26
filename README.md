@@ -60,7 +60,7 @@ Repository: https://github.com/draarivpatel-ui/enzymefold
 - Inline error banners (zero blocking browser alerts)
 - Light and dark theme support
 - Responsive design (390px mobile and 1280px desktop)
-- Offline-first Progressive Web App with service worker (`enzymefold-v2`)
+- Offline-first Progressive Web App with service worker (`enzymefold-v3`)
 - Zero external runtime dependencies, zero CDNs, zero tracking
 
 ## Tech Stack
@@ -80,7 +80,7 @@ enzymefold/
   styles.css              Editorial lab UI (light + dark theme)
   app.js                  Browser application logic
   bundle.js               Auto-generated browser bundle (from src/)
-  sw.js                   Service worker for offline support (enzymefold-v2)
+  sw.js                   Service worker for offline support (enzymefold-v3)
   manifest.json           PWA manifest
   .nojekyll               GitHub Pages configuration
   package.json            Node.js project configuration

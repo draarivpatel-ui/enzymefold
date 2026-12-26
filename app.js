@@ -89,6 +89,7 @@
 
     if (tab === 'kinetics') updateKinetics();
     if (tab === 'presets') renderPresets();
+    updateTakeawayBanner();
   }
 
   // ---- SVG Chart Helpers ----
@@ -328,6 +329,7 @@
       state.sequenceResult = result;
       renderSequenceResults(result);
       show($('sequence-results'));
+      updateTakeawayBanner();
     } catch (err) {
       showInlineError('sequence-error', 'Error analyzing sequence: ' + err.message);
       hide($('sequence-results'));
@@ -364,6 +366,7 @@
       state.mutationResult = result;
       renderMutationResults(result);
       show($('mutation-results'));
+      updateTakeawayBanner();
     } catch (err) {
       showInlineError('mutation-error', 'Error comparing sequences: ' + err.message);
       hide($('mutation-results'));
@@ -797,6 +800,7 @@
       const refOverlay = buildReferenceOverlay(result, substrateRange);
       renderKineticsResults(result, refOverlay);
       updateModeIndicator(result);
+      updateTakeawayBanner();
     } catch (err) {
       showInlineError('kinetics-error', 'Kinetics error: ' + err.message);
     }
@@ -1417,6 +1421,87 @@
     $all('.demo-highlight').forEach((el) => el.classList.remove('demo-highlight'));
   }
 
+  // ---- Takeaway Banner ----
+  function buildSequenceTakeaway(result) {
+    const gravyLabel = result.gravy > 0 ? 'hydrophobic' : result.gravy < 0 ? 'hydrophilic' : 'balanced';
+    return 'This ' + result.length + '-aa protein is mostly ' + gravyLabel +
+      ' (GRAVY ' + result.gravy.toFixed(2) + '), pI ' + result.pI.toFixed(1) +
+      ', net charge ' + result.netChargeAtPH.toFixed(1) + ' at pH ' + result.pH.toFixed(1) + '.';
+  }
+
+  function buildMutationTakeaway(result) {
+    const { summary, mutations } = result;
+    if (!mutations || mutations.length === 0) {
+      return 'No mutations detected. The wild-type and mutant sequences are identical.';
+    }
+    const m = mutations[0];
+    const wtName = AATable.AA_NAMES[m.wt] || m.wt;
+    const mutName = AATable.AA_NAMES[m.mut] || m.mut;
+    const direction = summary.netDDG > 0.3 ? 'destabilizing'
+      : summary.netDDG < -0.3 ? 'stabilizing' : 'neutral';
+    const countLabel = summary.totalMutations === 1 ? '1 mutation' : summary.totalMutations + ' mutations';
+    let sentence = m.wt + m.position + m.mut + ' (' + wtName + ' to ' + mutName + '): ' +
+      countLabel + ', net stability index ' +
+      (summary.netDDG > 0 ? '+' : '') + summary.netDDG.toFixed(2) +
+      ' (' + direction + ').';
+    if (m.surfaceHydrophobicShift) {
+      sentence += ' Surface hydrophobicity shift detected (aggregation risk).';
+    }
+    if (m.disruption && m.disruption.severity === 'critical') {
+      sentence += ' Active-site disruption rated critical.';
+    }
+    return sentence;
+  }
+
+  function buildKineticsTakeaway(result) {
+    const model = result.activeModel;
+    if (model === 'hill') {
+      const nH = result.hillCoefficient.toFixed(1);
+      const coopLabel = result.hillCoefficient > 1 ? 'positive cooperativity'
+        : result.hillCoefficient < 1 ? 'negative cooperativity' : 'non-cooperative';
+      return 'Hill model: nH ' + nH + ' (' + coopLabel + '), K0.5 ' +
+        formatKmValue(result.Km) + ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min.';
+    }
+    if (model === 'inhibition') {
+      const type = result.inhibition ? result.inhibition.type : '';
+      const label = type.charAt(0).toUpperCase() + type.slice(1);
+      return label + ' inhibition: apparent Km ' + formatKmValue(result.Km) +
+        ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min.';
+    }
+    let sentence = 'Michaelis-Menten: Km ' + formatKmValue(result.Km) +
+      ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min, v at [S]=Km ' +
+      result.vAtKm.toFixed(1) + ' umol/min.';
+    if (result.catalyticEfficiency !== null) {
+      sentence += ' Catalytic efficiency ' +
+        result.catalyticEfficiency.toLocaleString(undefined, { maximumFractionDigits: 0 }) +
+        ' M^-1 s^-1.';
+    }
+    return sentence;
+  }
+
+  function updateTakeawayBanner() {
+    const banner = $('takeaway-banner');
+    const text = $('takeaway-text');
+    if (!banner || !text) return;
+
+    let sentence = '';
+
+    if (state.currentTab === 'mutation' && state.mutationResult) {
+      sentence = buildMutationTakeaway(state.mutationResult);
+    } else if (state.currentTab === 'kinetics' && state.kineticsResult) {
+      sentence = buildKineticsTakeaway(state.kineticsResult);
+    } else if (state.sequenceResult) {
+      sentence = buildSequenceTakeaway(state.sequenceResult);
+    }
+
+    if (sentence) {
+      text.textContent = sentence;
+      show(banner);
+    } else {
+      hide(banner);
+    }
+  }
+
   // ---- Event Listeners ----
   function initEventListeners() {
     // Theme
@@ -1524,6 +1609,9 @@
 
     // Run initial sequence analysis with the default hemoglobin sequence
     analyzeSequence();
+
+    // Render the live takeaway banner for the default view
+    updateTakeawayBanner();
   }
 
   if (document.readyState === 'loading') {

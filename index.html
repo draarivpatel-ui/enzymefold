@@ -30,7 +30,7 @@
         <button id="theme-toggle" class="btn btn-icon" aria-label="Toggle dark mode" title="Toggle theme">
           <span id="theme-icon">&#9790;</span>
         </button>
-        <button id="demo-start" class="btn btn-primary">Guided Demo</button>
+        <button id="demo-start" class="btn btn-primary">Show me</button>
       </div>
     </div>
   </header>
@@ -44,6 +44,10 @@
   </nav>
 
   <main class="container">
+    <div id="takeaway-banner" class="takeaway-banner" role="status" style="display:none;">
+      <p id="takeaway-text"></p>
+    </div>
+
     <!-- Sequence Analysis Tab -->
     <section id="panel-sequence" class="tab-panel active" role="tabpanel">
       <div class="panel-header">
@@ -374,7 +378,7 @@
     </section>
   </main>
 
-  <!-- Guided Demo Overlay -->
+  <!-- Demo Overlay -->
   <div id="demo-overlay" class="demo-overlay" style="display:none;">
     <div class="demo-tooltip" id="demo-tooltip">
       <div class="demo-step-indicator">

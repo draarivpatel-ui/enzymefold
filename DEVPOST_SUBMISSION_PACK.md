@@ -34,7 +34,7 @@ EnzymeFold runs entirely in the browser with no backend, no data collection, and
 ## Technical Highlights
 
 - Zero external runtime dependencies: No CDNs, no frameworks, no tracking
-- Offline-first: Service worker (`enzymefold-v2`) caches all assets for full offline functionality
+- Offline-first: Service worker (`enzymefold-v3`) caches all assets for full offline functionality
 - Modern vanilla JavaScript (ES2020, zero build transpilation or dependencies): Every computation is deterministic and reproducible
 - 398 unit tests across 57 suites: Comprehensive coverage of all scientific calculations
 - Responsive design: Works on mobile (390px) and desktop (1280px)

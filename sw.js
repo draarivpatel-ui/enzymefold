@@ -2,7 +2,8 @@
 
 /* EnzymeFold Service Worker - Offline-first PWA */
 
-const CACHE_NAME = 'enzymefold-v2';
+const CACHE_NAME = 'enzymefold-v3';
+const CACHE_PREFIX = 'enzymefold-';
 const PRECACHE_URLS = [
   './',
   './index.html',
@@ -22,32 +23,33 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
-// Activate: clean up old caches
+// Activate: clean up only old EnzymeFold caches, leave other caches untouched
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
         cacheNames
-          .filter((name) => name !== CACHE_NAME)
-          .map((name) => caches.delete(name))
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
       );
     })
   );
   self.clients.claim();
 });
 
-// Fetch: cache-first strategy (offline-first)
+// Fetch: cache-first strategy scoped to this cache (offline-first)
 self.addEventListener('fetch', (event) => {
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).then((response) => {
-        // Cache successful GET responses
-        if (response.ok && event.request.method === 'GET') {
-          const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-        }
-        return response;
+    caches.open(CACHE_NAME).then((cache) => {
+      return cache.match(event.request).then((cached) => {
+        if (cached) return cached;
+        return fetch(event.request).then((response) => {
+          // Cache successful GET responses
+          if (response.ok && event.request.method === 'GET') {
+            cache.put(event.request, response.clone());
+          }
+          return response;
+        });
       });
     })
   );
