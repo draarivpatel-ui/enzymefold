@@ -1440,14 +1440,17 @@
     const direction = summary.netDDG > 0.3 ? 'destabilizing'
       : summary.netDDG < -0.3 ? 'stabilizing' : 'neutral';
     const countLabel = summary.totalMutations === 1 ? '1 mutation' : summary.totalMutations + ' mutations';
-    let sentence = m.wt + m.position + m.mut + ' (' + wtName + ' to ' + mutName + '): ' +
-      countLabel + ', net stability index ' +
+    const leadLabel = summary.totalMutations === 1
+      ? m.wt + m.position + m.mut + ' (' + wtName + ' to ' + mutName + ')'
+      : mutations.slice(0, 3).map((x) => x.wt + x.position + x.mut).join(', ') +
+        (mutations.length > 3 ? ' (+' + (mutations.length - 3) + ' more)' : '');
+    let sentence = leadLabel + ': ' + countLabel + ', net stability index ' +
       (summary.netDDG > 0 ? '+' : '') + summary.netDDG.toFixed(2) +
       ' (' + direction + ').';
-    if (m.surfaceHydrophobicShift) {
+    if (mutations.some((x) => x.surfaceHydrophobicShift)) {
       sentence += ' Surface hydrophobicity shift detected (aggregation risk).';
     }
-    if (m.disruption && m.disruption.severity === 'critical') {
+    if (mutations.some((x) => x.disruption && x.disruption.severity === 'critical')) {
       sentence += ' Active-site disruption rated critical.';
     }
     return sentence;
@@ -1459,14 +1462,22 @@
       const nH = result.hillCoefficient.toFixed(1);
       const coopLabel = result.hillCoefficient > 1 ? 'positive cooperativity'
         : result.hillCoefficient < 1 ? 'negative cooperativity' : 'non-cooperative';
+      if (!state.kineticsIsEnzyme) {
+        return 'Non-enzymatic Hill model: nH ' + nH + ' (' + coopLabel + '), P50 ' +
+          formatKmValue(result.Km) + ' mmHg, max O2 saturation ' +
+          result.Vmax.toFixed(0) + '%.';
+      }
       return 'Hill model: nH ' + nH + ' (' + coopLabel + '), K0.5 ' +
         formatKmValue(result.Km) + ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min.';
     }
     if (model === 'inhibition') {
       const type = result.inhibition ? result.inhibition.type : '';
       const label = type.charAt(0).toUpperCase() + type.slice(1);
-      return label + ' inhibition: apparent Km ' + formatKmValue(result.Km) +
-        ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min.';
+      const lb = result.lineweaverBurk || {};
+      const appKm = Number.isFinite(lb.apparentKm) ? lb.apparentKm : result.Km;
+      const appVmax = Number.isFinite(lb.apparentVmax) ? lb.apparentVmax : result.Vmax;
+      return label + ' inhibition: apparent Km ' + formatKmValue(appKm) +
+        ' mM, apparent Vmax ' + appVmax.toFixed(1) + ' umol/min.';
     }
     let sentence = 'Michaelis-Menten: Km ' + formatKmValue(result.Km) +
       ' mM, Vmax ' + result.Vmax.toFixed(0) + ' umol/min, v at [S]=Km ' +
