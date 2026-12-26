@@ -8,6 +8,7 @@ BioDiscovery Hackathon 2026
 - Tagline: Protein Point-Mutation Stability, Hydropathy & Michaelis-Menten Enzyme Kinetics Lab
 - Live URL: https://aariv.xyz/enzymefold/
 - Repository: https://github.com/draarivpatel-ui/enzymefold
+- Demo Video: https://youtu.be/lxKFuqYc0-w
 - Hackathon: BioDiscovery (https://biodiscovery.devpost.com/)
 - Deadline: December 26, 2026
 

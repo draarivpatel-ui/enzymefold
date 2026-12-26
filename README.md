@@ -6,6 +6,7 @@ A zero-backend, offline-first static web application for interactive protein seq
 
 Live: https://aariv.xyz/enzymefold/
 Repository: https://github.com/draarivpatel-ui/enzymefold
+Demo: https://youtu.be/lxKFuqYc0-w
 
 ## Features
 
@@ -184,18 +185,9 @@ All tests are deterministic with no randomness, network calls, or time dependenc
 
 ## AI-Assisted Development Disclosure
 
-This project was developed with AI assistance. The AI agent (Mistral Vibe, powered by Mistral AI) was used for:
+This project was developed with AI assistance under human direction. The AI agent was used for code generation, test writing, and documentation. All scientific algorithms, formulas, and reference data were specified by the human developer and verified against published literature. All code was reviewed and tested by the human developer.
 
-- Initial project scaffolding and architecture design
-- Implementation of the biophysical calculation engine
-- Implementation of the enzyme kinetics simulator
-- Generation of the user interface (HTML, CSS, JavaScript)
-- Writing of unit tests and documentation
-- Debugging and test fix iterations
-
-All scientific algorithms, formulas, and reference data were specified by the human developer and verified against published literature. The AI agent acted as a coding assistant under human direction. All code was reviewed and tested by the human developer.
-
-The Heuristic Stability Index (mutation score) is a simplified empirical approximation for educational purposes. It is an illustrative physicochemical score, NOT an experimental folding free energy (ddG) measurement. It is not a substitute for experimental measurement or computational tools like FoldX or Rosetta. The kinetic parameters in the presets are illustrative values for demonstration, not experimentally measured constants.
+The Heuristic Stability Index (mutation score) is a simplified empirical approximation for educational purposes. It is an illustrative physicochemical score, NOT an experimental folding free energy (ddG) measurement. The kinetic parameters in the presets are illustrative values for demonstration, not experimentally measured constants.
 
 ## License
 
