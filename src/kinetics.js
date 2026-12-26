@@ -339,9 +339,10 @@ function analyzeKinetics(params) {
     range: substrateRange,
   });
 
-  // Generate LB plot data from the SAME active model
-  const lbSubstrates = [];
-  for (let s = 0.5; s <= 10; s += 0.5) lbSubstrates.push(s);
+  // Generate LB plot data from the SAME active model, dynamically scaled to Km / K0.5
+  const refK = hill ? hill.K05 : (Km > 0 ? Km : 1);
+  const lbMultipliers = [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 10];
+  const lbSubstrates = lbMultipliers.map((m) => refK * m);
   const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition, hill);
 
   // vAtKm: velocity at [S] = Km computed with the ACTIVE model

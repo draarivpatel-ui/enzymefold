@@ -682,6 +682,15 @@ describe('Model Consistency Across Outputs', () => {
     assert.ok(result.vAtKm < 50);
   });
 
+  test('LB substrate grid scales dynamically to Km (e.g., G6PD Km=0.05 mM)', () => {
+    const g6pd = analyzeKinetics({ Vmax: 120, Km: 0.05, kcat: 240, enzymeConc: 0.5 });
+    const minS = Math.min(...g6pd.lineweaverBurk.points.map((p) => p.S));
+    const maxS = Math.max(...g6pd.lineweaverBurk.points.map((p) => p.S));
+    assert.ok(minS < 0.05, 'LB grid should include [S] below Km=0.05');
+    assert.ok(maxS <= 1.0, 'LB grid for Km=0.05 should scale around Km rather than hardcoded 0.5..10');
+    assert.ok(Math.abs(g6pd.lineweaverBurk.apparentKm - 0.05) < 1e-10);
+  });
+
   test('LB points match curve velocities at same [S] for all modes', () => {
     const modes = [
       { name: 'MM', params: { Vmax: 100, Km: 5 } },

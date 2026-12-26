@@ -348,9 +348,8 @@ describe('molecularWeight', () => {
     assert.ok(molecularWeight('WWWWW') > molecularWeight('GGGGG'));
   });
 
-  test('empty sequence returns 18.015 (negative water loss for zero residues)', () => {
-    // mw=0, waterLoss = (0-1)*18.015 = -18.015, result = 0 - (-18.015) = 18.015
-    assert.strictEqual(molecularWeight(''), 18.015);
+  test('empty sequence returns 0', () => {
+    assert.strictEqual(molecularWeight(''), 0);
   });
 });
 
@@ -540,6 +539,31 @@ describe('mutationDDG - Heuristic Stability Index Fixes', () => {
     // The hydropathy component signs should differ
     assert.ok(surfaceResult.mutations[0].components.hydropathy > 0);
     assert.ok(buriedResult.mutations[0].components.hydropathy < 0);
+  });
+
+  test('C and Y are NOT treated as charged residues at physiological pH 7.0', () => {
+    assert.strictEqual(mutationDDG('A', 'C', { buried: true }).components.charge, 0);
+    assert.strictEqual(mutationDDG('A', 'Y', { buried: true }).components.charge, 0);
+    assert.strictEqual(mutationDDG('C', 'A', { buried: true }).components.charge, 0);
+    assert.strictEqual(mutationDDG('Y', 'A', { buried: true }).components.charge, 0);
+    // K->Y removes a positive charge (not a charge reversal to negative!)
+    assert.strictEqual(mutationDDG('K', 'Y', { buried: false }).components.charge, 0.5);
+    assert.strictEqual(mutationDDG('R', 'C', { buried: false }).components.charge, 0.5);
+    // Active site A->Y and A->C do not flag charge change
+    const activeAY = activeSiteDisruption('A', 'Y', { isActiveSite: true });
+    assert.ok(!activeAY.factors.some((f) => f.includes('Charge')));
+  });
+
+  test('secondary structure propensity sign: losing propensity is destabilizing (+), gaining is stabilizing (-)', () => {
+    // A (Pa=1.42, Pb=0.83, sum=2.25) -> P (Pa=0.57, Pb=0.55, sum=1.12): loses propensity -> positive (destabilizing)
+    const aToP = mutationDDG('A', 'P');
+    assert.ok(aToP.components.secondaryStructure > 0, 'A->P loses secondary structure propensity and must be destabilizing (+)');
+    // P -> A gains propensity -> negative (stabilizing)
+    const pToA = mutationDDG('P', 'A');
+    assert.ok(pToA.components.secondaryStructure < 0, 'P->A gains secondary structure propensity and must be stabilizing (-)');
+    // Identical amino acids have exactly 0 (not -0)
+    const aToA = mutationDDG('A', 'A');
+    assert.strictEqual(Object.is(aToA.components.secondaryStructure, 0), true);
   });
 });
 

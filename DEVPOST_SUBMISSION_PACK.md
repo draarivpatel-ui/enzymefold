@@ -27,19 +27,19 @@ EnzymeFold runs entirely in the browser with no backend, no data collection, and
 
 2. Mutation Impact: Compare wild-type and mutant sequences to compute a Heuristic Stability Index (illustrative, non-experimental) with a 5-component breakdown and active-site disruption scoring. Context-aware: buried core vs surface-exposed environments.
 
-3. Enzyme Kinetics: Interactive Michaelis-Menten simulator with competitive, uncompetitive, non-competitive, and mixed inhibition, plus Hill cooperativity (mutually exclusive with inhibition) and Lineweaver-Burk visualization. Catalytic efficiency displayed in correct M^-1 s^-1 units.
+3. Enzyme Kinetics: Interactive simulator with a 3-way segmented mode selector (Michaelis-Menten, Inhibition, Hill Cooperativity), four inhibition models, cooperative oxygen-binding Hill mode for hemoglobin (no kcat), dashed uninhibited/WT reference overlays, fine Km precision down to 0.01 mM, and dynamically scaled Lineweaver-Burk visualization. Catalytic efficiency displayed in M^-1 s^-1 units.
 
-4. Curated Presets: Four classic biological examples (sickle cell hemoglobin, G6PD deficiency, lysozyme active site, lactase) with learning points and references.
+4. Curated Presets: Four verified UniProt biological examples (Hemoglobin Beta E6V P68871, G6PD Mediterranean S188F P11413, Hen Egg White Lysozyme D52E P00698, Human Carbonic Anhydrase II H94A P00918) with learning points and peer-reviewed references.
 
 ## Technical Highlights
 
 - Zero external runtime dependencies: No CDNs, no frameworks, no tracking
-- Offline-first: Service worker caches all assets for full offline functionality
-- Pure deterministic JavaScript: Every computation is reproducible
-- 393 unit tests: Comprehensive coverage of all scientific calculations
+- Offline-first: Service worker (`enzymefold-v2`) caches all assets for full offline functionality
+- Modern vanilla JavaScript (ES2020, zero build transpilation or dependencies): Every computation is deterministic and reproducible
+- 398 unit tests across 57 suites: Comprehensive coverage of all scientific calculations
 - Responsive design: Works on mobile (390px) and desktop (1280px)
-- Light and dark themes: Clean editorial lab interface
-- CSV/JSON export: Download results for further analysis
+- Light and dark themes: Clean editorial lab interface with inline SVG branding
+- CSV/JSON export: Download results for further analysis (`heuristic_stability_index` / `hsi_*` columns)
 - Progressive Web App: Installable on any device
 
 ## Scientific Rigor
@@ -60,18 +60,18 @@ This project was developed with AI assistance as permitted by the hackathon rule
 
 ## Test Results
 
-- Total tests: 393
-- Passing: 393
+- Total tests: 398 (57 suites)
+- Passing: 398
 - Failing: 0
 - Test runner: Node.js built-in test runner (node --test)
 - All tests deterministic: no randomness, network, or time dependencies
 
 ## Check Results
 
-- JavaScript syntax: All files pass node --check
-- External runtime URLs: Zero detected
+- JavaScript syntax: All 15 JS files pass node --check
+- External runtime URLs: Zero detected across all 6 runtime files
 - .nojekyll: Present and 0 bytes
-- Required files: All present
+- Required files: All 16 required files present (including MIT LICENSE)
 
 ## Target Audience
 

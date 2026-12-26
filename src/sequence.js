@@ -341,11 +341,28 @@ function chouFasman(seq) {
  * @returns {number} Molecular weight in Da (includes water loss for peptide bonds)
  */
 function molecularWeight(seq) {
+  if (!seq || seq.length === 0) return 0;
   let mw = 0;
   for (const aa of seq) mw += MOLECULAR_WEIGHT[aa];
   // Subtract water for each peptide bond
   const waterLoss = (seq.length - 1) * 18.015;
   return mw - waterLoss;
+}
+
+/**
+ * Physiological charge classification at pH ~7.0 for heuristic mutation scoring.
+ * Acidic (-): D (pKa 3.65), E (pKa 4.25).
+ * Basic (+): K (pKa 10.53), R (pKa 12.48), H (pKa 6.00, titratable basic).
+ * Note: C (pKa 8.18) and Y (pKa 10.07) are ionizable at alkaline pH for
+ * Henderson-Hasselbalch pI/charge titration, but are predominantly neutral
+ * at physiological pH 7.0 and must NOT be scored as charged residues.
+ * @param {string} code - Single-letter amino acid code
+ * @returns {'acidic'|'basic'|null}
+ */
+function physiologicalChargeType(code) {
+  if (code === 'D' || code === 'E') return 'acidic';
+  if (code === 'K' || code === 'R' || code === 'H') return 'basic';
+  return null;
 }
 
 /**
@@ -392,22 +409,28 @@ function mutationDDG(wtAA, mutAA, context = {}) {
   const dVolume = mut.volume - wt.volume;
   const ddG_volume = Math.abs(dVolume) * 0.02; // always positive (destabilizing)
 
-  // Component 3: Charge introduction/removal
+  // Component 3: Charge introduction/removal (physiological pH ~7.0)
+  // Excludes C (pKa 8.18) and Y (pKa 10.07), which are neutral at pH 7.0.
   let ddG_charge = 0;
-  const wtCharged = wt.sideChainType !== null;
-  const mutCharged = mut.sideChainType !== null;
+  const wtChargeType = physiologicalChargeType(wt.code);
+  const mutChargeType = physiologicalChargeType(mut.code);
+  const wtCharged = wtChargeType !== null;
+  const mutCharged = mutChargeType !== null;
   if (!wtCharged && mutCharged) {
     ddG_charge = buried ? 2.0 : 1.0; // Introducing charge in hydrophobic core is more destabilizing
   } else if (wtCharged && !mutCharged) {
     ddG_charge = buried ? 1.5 : 0.5; // Removing charge from buried core is destabilizing
-  } else if (wtCharged && mutCharged && wt.sideChainType !== mut.sideChainType) {
+  } else if (wtCharged && mutCharged && wtChargeType !== mutChargeType) {
     ddG_charge = 2.0; // Charge reversal is highly destabilizing
   }
 
   // Component 4: Secondary structure propensity change
+  // Losing helix/sheet propensity (negative dPa + dPb) is destabilizing (positive index);
+  // gaining propensity is stabilizing (negative index).
   const dPa = mut.chouFasman.pa - wt.chouFasman.pa;
   const dPb = mut.chouFasman.pb - wt.chouFasman.pb;
-  const ddG_ss = (dPa + dPb) * 0.3;
+  const rawSS = -(dPa + dPb) * 0.3;
+  const ddG_ss = rawSS === 0 ? 0 : rawSS;
 
   // Component 5: Proline/Glycine special cases
   let ddG_special = 0;
@@ -490,8 +513,8 @@ function activeSiteDisruption(wtAA, mutAA, context = {}) {
     factors.push('Active site residue modified');
   }
 
-  // Charge change in active site
-  if (isActiveSite && wt.sideChainType !== mut.sideChainType) {
+  // Charge change in active site (at physiological pH ~7.0; C and Y are neutral)
+  if (isActiveSite && physiologicalChargeType(wt.code) !== physiologicalChargeType(mut.code)) {
     score += 3;
     factors.push('Charge state changed in active site');
   }

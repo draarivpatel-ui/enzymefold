@@ -2,7 +2,7 @@
 
 /* EnzymeFold Service Worker - Offline-first PWA */
 
-const CACHE_NAME = 'enzymefold-v1';
+const CACHE_NAME = 'enzymefold-v2';
 const PRECACHE_URLS = [
   './',
   './index.html',

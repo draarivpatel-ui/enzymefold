@@ -535,11 +535,28 @@ function chouFasman(seq) {
  * @returns {number} Molecular weight in Da (includes water loss for peptide bonds)
  */
 function molecularWeight(seq) {
+  if (!seq || seq.length === 0) return 0;
   let mw = 0;
   for (const aa of seq) mw += MOLECULAR_WEIGHT[aa];
   // Subtract water for each peptide bond
   const waterLoss = (seq.length - 1) * 18.015;
   return mw - waterLoss;
+}
+
+/**
+ * Physiological charge classification at pH ~7.0 for heuristic mutation scoring.
+ * Acidic (-): D (pKa 3.65), E (pKa 4.25).
+ * Basic (+): K (pKa 10.53), R (pKa 12.48), H (pKa 6.00, titratable basic).
+ * Note: C (pKa 8.18) and Y (pKa 10.07) are ionizable at alkaline pH for
+ * Henderson-Hasselbalch pI/charge titration, but are predominantly neutral
+ * at physiological pH 7.0 and must NOT be scored as charged residues.
+ * @param {string} code - Single-letter amino acid code
+ * @returns {'acidic'|'basic'|null}
+ */
+function physiologicalChargeType(code) {
+  if (code === 'D' || code === 'E') return 'acidic';
+  if (code === 'K' || code === 'R' || code === 'H') return 'basic';
+  return null;
 }
 
 /**
@@ -586,22 +603,28 @@ function mutationDDG(wtAA, mutAA, context = {}) {
   const dVolume = mut.volume - wt.volume;
   const ddG_volume = Math.abs(dVolume) * 0.02; // always positive (destabilizing)
 
-  // Component 3: Charge introduction/removal
+  // Component 3: Charge introduction/removal (physiological pH ~7.0)
+  // Excludes C (pKa 8.18) and Y (pKa 10.07), which are neutral at pH 7.0.
   let ddG_charge = 0;
-  const wtCharged = wt.sideChainType !== null;
-  const mutCharged = mut.sideChainType !== null;
+  const wtChargeType = physiologicalChargeType(wt.code);
+  const mutChargeType = physiologicalChargeType(mut.code);
+  const wtCharged = wtChargeType !== null;
+  const mutCharged = mutChargeType !== null;
   if (!wtCharged && mutCharged) {
     ddG_charge = buried ? 2.0 : 1.0; // Introducing charge in hydrophobic core is more destabilizing
   } else if (wtCharged && !mutCharged) {
     ddG_charge = buried ? 1.5 : 0.5; // Removing charge from buried core is destabilizing
-  } else if (wtCharged && mutCharged && wt.sideChainType !== mut.sideChainType) {
+  } else if (wtCharged && mutCharged && wtChargeType !== mutChargeType) {
     ddG_charge = 2.0; // Charge reversal is highly destabilizing
   }
 
   // Component 4: Secondary structure propensity change
+  // Losing helix/sheet propensity (negative dPa + dPb) is destabilizing (positive index);
+  // gaining propensity is stabilizing (negative index).
   const dPa = mut.chouFasman.pa - wt.chouFasman.pa;
   const dPb = mut.chouFasman.pb - wt.chouFasman.pb;
-  const ddG_ss = (dPa + dPb) * 0.3;
+  const rawSS = -(dPa + dPb) * 0.3;
+  const ddG_ss = rawSS === 0 ? 0 : rawSS;
 
   // Component 5: Proline/Glycine special cases
   let ddG_special = 0;
@@ -684,8 +707,8 @@ function activeSiteDisruption(wtAA, mutAA, context = {}) {
     factors.push('Active site residue modified');
   }
 
-  // Charge change in active site
-  if (isActiveSite && wt.sideChainType !== mut.sideChainType) {
+  // Charge change in active site (at physiological pH ~7.0; C and Y are neutral)
+  if (isActiveSite && physiologicalChargeType(wt.code) !== physiologicalChargeType(mut.code)) {
     score += 3;
     factors.push('Charge state changed in active site');
   }
@@ -1171,9 +1194,10 @@ function analyzeKinetics(params) {
     range: substrateRange,
   });
 
-  // Generate LB plot data from the SAME active model
-  const lbSubstrates = [];
-  for (let s = 0.5; s <= 10; s += 0.5) lbSubstrates.push(s);
+  // Generate LB plot data from the SAME active model, dynamically scaled to Km / K0.5
+  const refK = hill ? hill.K05 : (Km > 0 ? Km : 1);
+  const lbMultipliers = [0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 3, 5, 8, 10];
+  const lbSubstrates = lbMultipliers.map((m) => refK * m);
   const lb = lineweaverBurk(lbSubstrates, actualVmax, Km, inhibition, hill);
 
   // vAtKm: velocity at [S] = Km computed with the ACTIVE model
@@ -1288,8 +1312,11 @@ EnzymeFold.Kinetics = {
  * EnzymeFold - Curated Biological Presets & Guided Demo
  * Pure deterministic JS, zero external dependencies.
  *
- * Sequences are representative fragments of the full proteins,
- * truncated for clarity while preserving the mutation site context.
+ * All protein sequences are verified against canonical UniProt entries:
+ * - HBB_HUMAN (P68871, mature beta-globin chain, 146 aa)
+ * - G6PD_HUMAN (P11413, N-terminal fragment residues 1-229, 229 aa)
+ * - LYSC_CHICK (P00698, mature Gallus gallus HEWL residues 19-147, 129 aa)
+ * - CAH2_HUMAN (P00918, canonical Human Carbonic Anhydrase II, 260 aa)
  */
 
 // ---------------------------------------------------------------------------
@@ -1307,45 +1334,54 @@ function makeMutant(wtSeq, position, mutAA) {
 // 4 Classic Curated Biological Presets
 // ---------------------------------------------------------------------------
 
-// Wild-type sequences (defined first, mutants derived from them)
+// UniProt P68871 (mature beta-globin chain, residues 2-147, 146 aa; Glu6 at pos 6)
 const HBB_WT = 'VHLTPEEKSAVTALWGKVNVDEVGGEALGRLLVVYPWTQRFFESFGDLSTPDAVMGNPKVKAHGKKVLGAFSDGLAHLDNLKGTFATLSELHCDKLHVDPENFRLLGNVLVCVLAHHFGKEFTPPVQAAYQKVVAGVANALAHKYH';
 
+// UniProt P11413 (N-terminal fragment residues 1-229, 229 aa; Ser188 at pos 188)
 const G6PD_WT = 'MAEQVALSRTQVCGILREELFQGDAFHQSDTHIFIIMGASGDLAKKKIYPTIWWLFRDGLLPENTFIVGYARSRLTVADIRKQSEPFFKATPEEKLKLEDFFARNSYVAGQYDDAASYQRLNSHMNALHLGSQANRLFYLALPPTVYEAVTKNIHESCMSQIGWNRIIVEKPFGRDLQSSDRLSNHISSLFREDQIYRIDHYLGKEMVQNLMVLRFANRIFGPIWNRDN';
 
-const LYSOZYME_WT = 'KVFGRCELAAAMKRHGLDNYRGYSLGNWVCAAKFESNFNTQATNRNTDGSTDYGILQINSRWWCNDGRTPGSRNLCNIPCSALLSSDITASVNCAKKIVSDGDGMNAWVAWRNRCKGTDVQAWIRGCRL';
+// UniProt P00698 (Hen Egg White Lysozyme, Gallus gallus, mature residues 19-147, 129 aa; Glu35, Asp52)
+const HEWL_WT = 'KVFGRCELAAAMKRHGLDNYRGYSLGNWVCAAKFESNFNTQATNRNTDGSTDYGILQINSRWWCNDGRTPGSRNLCNIPCSALLSSDITASVNCAKKIVSDGNGMNAWVAWRNRCKGTDVQAWIRGCRL';
 
-const LACTASE_WT = 'MKLSFSLLLSAFFSTVLLLSGAWAQDSEEGGRVDFWDTFQPEVPTTVVSTDYVTWDSQTGLYDLKLDGTSDSTLTLTPEKGTYSCTVRLHTETYNEETEFIVRCSDPKPSPTSSTVVYPVSYTSQGPDFVPSTTQPPVSTPPPTPSPPSPPSPPVPTSTPPPSPPSPPVPTSTPPPSPPSPPVPTSTPPPSPPSPPVPTSTPPPSPPSPP';
+// UniProt P00918 (Human Carbonic Anhydrase II, canonical 260 aa; Zn-ligand His94, His96, His119; proton shuttle His64)
+const CAH2_WT = 'MSHHWGYGKHNGPEHWHKDFPIAKGERQSPVDIDTHTAKYDPSLKPLSVSYDQATSLRILNNGHAFNVEFDDSQDKAVLKGGPLDGTYRLIQFHFHWGSLDGQGSEHTVDKKKYAAELHLVHWNTKYGDFGKAVQQPDGLAVLGIFLKVGSAKPGLQKVVDVLDSIKTKGKSADFTNFDPRGLLPESLDYWTYPGSLTTPPLLECVTWIVLKEPISVSSEQVLKFRKLNFNGEGEPEELMVDNWRPAQPLKNRQIKASFK';
 
 const PRESETS = {
   sickleCell: {
     id: 'sickleCell',
     name: 'Hemoglobin Beta E6V (Sickle Cell)',
     description:
-      'The classic sickle cell mutation. A single glutamic acid to valine substitution at position 6 of the beta-globin chain (E6V) creates a hydrophobic patch that causes hemoglobin polymerization under low oxygen conditions.',
-    category: 'Point Mutation',
+      'The classic sickle cell mutation. A single glutamic acid to valine substitution at position 6 of the beta-globin chain (E6V) creates a surface hydrophobic patch that causes deoxyhemoglobin polymerization. Modeled as a cooperative oxygen-binding protein (Hill model, no kcat), not a Michaelis-Menten enzyme.',
+    category: 'Cooperative Binding',
     reference: 'Pauling et al. (1949) Science 110:543-548',
+    uniprotId: 'P68871',
     wildType: {
-      name: 'Hemoglobin Beta (Wild Type)',
+      name: 'Hemoglobin Beta (Wild Type, HbA)',
       sequence: HBB_WT,
-      info: 'Normal adult hemoglobin beta chain (146 aa, mature protein)',
+      info: 'Human adult hemoglobin beta chain (146 aa, UniProt P68871, mature chain)',
     },
     mutant: {
-      name: 'Hemoglobin Beta E6V (Sickle)',
+      name: 'Hemoglobin Beta E6V (Sickle, HbS)',
       sequence: makeMutant(HBB_WT, 6, 'V'),
-      info: 'E6V mutation causes sickle cell disease',
+      info: 'E6V surface mutation drives deoxy-HbS fiber polymerization',
     },
     mutation: { position: 6, wt: 'E', mut: 'V' },
     kinetics: {
-      wildType: { Vmax: 100, Km: 5.0, kcat: 50, enzymeConc: 2.0 },
-      mutant: { Vmax: 85, Km: 8.0, kcat: 42.5, enzymeConc: 2.0 },
-      note: 'Sickle Hb has altered oxygen binding cooperativity',
+      isEnzyme: false,
+      mode: 'hill',
+      bindingLabel: 'Cooperative Oxygen-Binding Protein (Non-Enzymatic)',
+      substrateLabel: 'pO2 (mmHg)',
+      velocityLabel: 'O2 Saturation (%)',
+      wildType: { Vmax: 100, K05: 26.0, nH: 2.8, kcat: null },
+      mutant: { Vmax: 100, K05: 32.0, nH: 2.4, kcat: null },
+      note: 'Hemoglobin is a cooperative oxygen-binding protein (Hill nH ~ 2.8, P50/K0.5 ~ 26 mmHg), not a Michaelis-Menten enzyme (no kcat).',
     },
     activeSiteContext: { isActiveSite: false, isCatalytic: false },
     learningPoints: [
-      'Single nucleotide change (GAG->GTG) causes E6V substitution',
-      'Hydrophobic valine creates sticky patch on Hb surface',
-      'Deoxygenated HbS polymerizes into fiber structures',
-      'Heterozygous carriers have sickle cell trait (malaria resistance)',
+      'Single nucleotide change (GAG->GTG) causes E6V substitution on the beta-globin surface',
+      'Hydrophobic valine creates a sticky patch that binds a hydrophobic pocket on adjacent deoxy-HbS',
+      'Hemoglobin binds O2 cooperatively (Hill nH ~ 2.8, P50 ~ 26 mmHg) rather than catalyzing a reaction',
+      'Heterozygous carriers have sickle cell trait, conferring partial resistance to severe malaria',
     ],
   },
 
@@ -1353,95 +1389,104 @@ const PRESETS = {
     id: 'g6pd',
     name: 'G6PD Deficiency Variant (G6PD Mediterranean S188F)',
     description:
-      'Glucose-6-phosphate dehydrogenase deficiency is the most common enzyme disorder worldwide. The Mediterranean variant (S188F) reduces enzyme stability and catalytic activity, causing hemolytic anemia triggered by fava beans, infections, or certain drugs.',
+      'Glucose-6-phosphate dehydrogenase deficiency is the most common enzyme disorder worldwide. The Mediterranean variant (S188F) reduces enzyme stability and catalytic capacity, causing hemolytic anemia triggered by fava beans, infections, or oxidative drugs.',
     category: 'Enzyme Kinetics',
-    reference: 'Beutler & Vulliamy (2002) Hematology Am Soc Hematol Educ Program 1:613-624',
+    reference: 'Beutler & Vulliamy (2002) Blood Cells, Molecules, and Diseases 28(2):93-103',
+    uniprotId: 'P11413',
     wildType: {
-      name: 'G6PD (Wild Type, fragment)',
+      name: 'G6PD (Wild Type, N-terminal fragment)',
       sequence: G6PD_WT,
-      info: 'Human glucose-6-phosphate dehydrogenase N-terminal fragment (229 aa)',
+      info: 'Human glucose-6-phosphate dehydrogenase residues 1-229 (229 aa, UniProt P11413)',
     },
     mutant: {
       name: 'G6PD Mediterranean (S188F, fragment)',
       sequence: makeMutant(G6PD_WT, 188, 'F'),
-      info: 'S188F variant with reduced stability (~90% activity loss in RBCs)',
+      info: 'S188F variant with reduced thermal stability (~90% activity loss in RBCs)',
     },
     mutation: { position: 188, wt: 'S', mut: 'F' },
     kinetics: {
+      isEnzyme: true,
+      mode: 'michaelis-menten',
       wildType: { Vmax: 120, Km: 0.05, kcat: 240, enzymeConc: 0.5 },
       mutant: { Vmax: 15, Km: 0.08, kcat: 30, enzymeConc: 0.5 },
-      note: 'Mediterranean variant shows severe activity reduction',
+      note: 'Mediterranean variant shows severe activity reduction (Km = 0.05 mM WT vs 0.08 mM mutant)',
     },
     activeSiteContext: { isActiveSite: true, isCatalytic: false },
     learningPoints: [
-      'X-linked disorder affecting ~400 million people worldwide',
-      'G6PD produces NADPH to protect RBCs from oxidative damage',
-      'S188F affects enzyme dimerization and stability',
+      'X-linked enzymopathy affecting ~400 million people worldwide',
+      'G6PD produces NADPH to protect red blood cells from oxidative damage',
+      'S188F destabilizes the folded enzyme and reduces active G6PD levels in RBCs',
       'Favism: fava bean consumption triggers hemolysis in deficient individuals',
     ],
   },
 
   lysozyme: {
     id: 'lysozyme',
-    name: 'Human Lysozyme Active-Site Mutant (D52E)',
+    name: 'Hen Egg White Lysozyme (Gallus gallus, HEWL) D52E',
     description:
-      'Human lysozyme cleaves bacterial cell wall peptidoglycan. The catalytic residues Asp52 and Glu35 work in concert. The D52E mutation alters catalytic efficiency by changing the precise positioning of the carboxylate group, demonstrating the importance of exact active-site geometry.',
+      'Hen egg white lysozyme (HEWL) cleaves bacterial cell wall peptidoglycan using the classic catalytic dyad Glu35 and Asp52. Even the conservative D52E substitution shifts the catalytic carboxylate by one methylene group and markedly lowers catalytic efficiency.',
     category: 'Active Site',
-    reference: 'Canfield & McMacken (1967) J. Biol. Chem. 242:6927-6932',
+    reference: 'Blake et al. (1965) Nature 206:757-761; Malcolm et al. (1989) PNAS 86:133-137',
+    uniprotId: 'P00698',
     wildType: {
-      name: 'Human Lysozyme (Wild Type)',
-      sequence: LYSOZYME_WT,
-      info: 'Human lysozyme C (130 aa), cleaves peptidoglycan',
+      name: 'Hen Egg White Lysozyme (HEWL, Wild Type)',
+      sequence: HEWL_WT,
+      info: 'Gallus gallus lysozyme C mature chain (129 aa, UniProt P00698; catalytic Glu35, Asp52)',
     },
     mutant: {
-      name: 'Human Lysozyme D52E',
-      sequence: makeMutant(LYSOZYME_WT, 52, 'E'),
-      info: 'D52E mutation alters catalytic carboxylate positioning',
+      name: 'Hen Egg White Lysozyme (HEWL) D52E',
+      sequence: makeMutant(HEWL_WT, 52, 'E'),
+      info: 'D52E mutation shifts catalytic Asp52 carboxylate positioning',
     },
     mutation: { position: 52, wt: 'D', mut: 'E' },
     kinetics: {
+      isEnzyme: true,
+      mode: 'michaelis-menten',
       wildType: { Vmax: 200, Km: 0.3, kcat: 400, enzymeConc: 0.5 },
       mutant: { Vmax: 80, Km: 0.5, kcat: 160, enzymeConc: 0.5 },
-      note: 'D52E reduces catalytic efficiency by ~60%',
+      note: 'D52E alters active-site carboxylate geometry and reduces catalytic efficiency',
     },
     activeSiteContext: { isActiveSite: true, isCatalytic: true },
     learningPoints: [
-      'Lysozyme was the first enzyme structure solved by X-ray crystallography',
-      'Asp52 and Glu35 form the catalytic dyad for glycosidic bond cleavage',
-      'D52E conservative substitution still reduces activity significantly',
-      'Demonstrates precise geometric requirements of enzyme active sites',
+      'HEWL (129 aa, UniProt P00698) was the first enzyme structure solved by X-ray crystallography (Blake et al. 1965)',
+      'Glu35 acts as general acid/base and Asp52 stabilizes the glycosyl-enzyme intermediate',
+      'D52E is a conservative Asp->Glu substitution yet sharply lowers catalytic activity (Malcolm et al. 1989)',
+      'Demonstrates sub-angstrom geometric precision required in enzyme active sites',
     ],
   },
 
-  lactase: {
-    id: 'lactase',
-    name: 'Lactase-Phlorizin Hydrolase (LCT) Active-Site Mutant',
+  carbonicAnhydrase: {
+    id: 'carbonicAnhydrase',
+    name: 'Human Carbonic Anhydrase II (CA II) H94A',
     description:
-      'Lactase-phlorizin hydrolase (LCT) is the intestinal enzyme responsible for lactose digestion. Persistence of lactase expression into adulthood is a classic example of recent human evolution. The active-site mutant shown here demonstrates reduced catalytic efficiency for lactose hydrolysis.',
+      'Human carbonic anhydrase II (CA II) is a zinc metalloenzyme catalyzing rapid reversible CO2 hydration to bicarbonate. Three histidines (His94, His96, His119) coordinate the catalytic Zn(II) ion. The H94A active-site mutation removes a direct zinc ligand and collapses catalytic activity.',
     category: 'Enzyme Kinetics',
-    reference: 'Naim et al. (1987) J. Biol. Chem. 262:12942-12948',
+    reference: 'Lindskog (1997) Pharmacol. Ther. 74:1-20; Christianson & Fierke (1996) Acc. Chem. Res. 29:331-339',
+    uniprotId: 'P00918',
     wildType: {
-      name: 'Lactase (Wild Type, catalytic domain fragment)',
-      sequence: LACTASE_WT,
-      info: 'Lactase-phlorizin hydrolase N-terminal fragment, intestinal brush border enzyme',
+      name: 'Human Carbonic Anhydrase II (Wild Type)',
+      sequence: CAH2_WT,
+      info: 'Human carbonic anhydrase 2 canonical sequence (260 aa, UniProt P00918; Zn triad His94/His96/His119)',
     },
     mutant: {
-      name: 'Lactase Active-Site Mutant (E92A, fragment)',
-      sequence: makeMutant(LACTASE_WT, 92, 'A'),
-      info: 'Catalytic glutamate mutation reduces activity (E1273A in full-length numbering)',
+      name: 'Human Carbonic Anhydrase II H94A',
+      sequence: makeMutant(CAH2_WT, 94, 'A'),
+      info: 'H94A eliminates a direct Zn(II)-coordinating ligand in the active site',
     },
-    mutation: { position: 92, wt: 'E', mut: 'A' },
+    mutation: { position: 94, wt: 'H', mut: 'A' },
     kinetics: {
-      wildType: { Vmax: 150, Km: 10.0, kcat: 300, enzymeConc: 0.5 },
-      mutant: { Vmax: 20, Km: 25.0, kcat: 40, enzymeConc: 0.5 },
-      note: 'Catalytic Glu->Ala mutation severely impairs lactose hydrolysis',
+      isEnzyme: true,
+      mode: 'michaelis-menten',
+      wildType: { Vmax: 250, Km: 9.0, kcat: 500, enzymeConc: 0.5 },
+      mutant: { Vmax: 15, Km: 18.0, kcat: 30, enzymeConc: 0.5 },
+      note: 'H94A disrupts Zn(II) coordination in the His94-His96-His119 triad (illustrative scaled rates; Km ~ 9 mM for CO2)',
     },
     activeSiteContext: { isActiveSite: true, isCatalytic: true },
     learningPoints: [
-      'Lactase persistence evolved independently in multiple human populations',
-      'LCT is a member of the glycoside hydrolase family 1 (GH1)',
-      'Two catalytic glutamates (E1273 and E1749) perform acid-base catalysis',
-      'Lactose intolerance affects ~65% of the global adult population',
+      'CA II (260 aa, UniProt P00918) is among the fastest known enzymes in biology',
+      'His94, His96, and His119 form the tetrahedral Zn(II)-binding triad at the active-site base',
+      'His64 serves as an intramolecular proton shuttle regenerating zinc-bound hydroxide',
+      'H94A destroys a direct metal-ligand bond, drastically lowering Zn(II) affinity and turnover',
     ],
   },
 };
@@ -1464,7 +1509,7 @@ const GUIDED_DEMO = [
     step: 2,
     title: 'Load a Biological Preset',
     description:
-      'We have curated 4 classic biological examples. Loading the Sickle Cell preset fills in the hemoglobin beta chain and runs the sequence analysis live. This is the same mutation that causes sickle cell disease.',
+      'We have curated 4 verified UniProt biological examples. Loading the Sickle Cell preset fills in the 146-aa human hemoglobin beta chain (UniProt P68871) and runs sequence analysis live.',
     highlight: 'seq-input',
     demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'sequence' },
   },
@@ -1472,7 +1517,7 @@ const GUIDED_DEMO = [
     step: 3,
     title: 'Explore the Hydropathy Profile',
     description:
-      'The Kyte-Doolittle hydropathy plot shows hydrophobic (positive) and hydrophilic (negative) regions along the protein sequence. The analysis just ran live. Notice the hydrophobic regions around positions 10-20 and 85-95.',
+      'The Kyte-Doolittle hydropathy plot colors hydrophobic (>0) peaks in red and hydrophilic (<0) valleys in blue across residues 1 to 146. Drag the window or pH sliders to update live.',
     highlight: 'hydropathy-chart',
     demoAction: { type: 'tab', tab: 'sequence' },
   },
@@ -1480,7 +1525,7 @@ const GUIDED_DEMO = [
     step: 4,
     title: 'Analyze the Mutation Impact',
     description:
-      'Switching to the Mutation tab loads the E6V mutant and runs the comparison live. The Heuristic Stability Index (illustrative, non-experimental) shows the E6V substitution increases surface hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization.',
+      'Switching to the Mutation tab loads the E6V mutant and runs the comparison live. The Heuristic Stability Index (illustrative, non-experimental) shows how E6V increases surface hydropathy, creating a hydrophobic patch that drives hemoglobin polymerization.',
     highlight: 'mutation-panel',
     demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'mutation' },
   },
@@ -1488,9 +1533,9 @@ const GUIDED_DEMO = [
     step: 5,
     title: 'Simulate Enzyme Kinetics',
     description:
-      'Switching to the Kinetics tab loads the sickle cell kinetics preset and runs the simulation live. Adjust Vmax, Km, and inhibitor concentrations with the sliders. Hill cooperativity and inhibition are mutually exclusive modes. See how the Michaelis-Menten curve and Lineweaver-Burk plot update in real time.',
+      'Switching to the Kinetics tab loads G6PD (a true Michaelis-Menten enzyme, Km = 0.05 mM) and simulates its velocity and Lineweaver-Burk plots live. Use the 3-way mode selector to explore Michaelis-Menten, Inhibition, or Hill Cooperativity (for cooperative binders like hemoglobin).',
     highlight: 'tab-kinetics',
-    demoAction: { type: 'preset', presetId: 'sickleCell', loadInto: 'kinetics' },
+    demoAction: { type: 'preset', presetId: 'g6pd', loadInto: 'kinetics' },
   },
   {
     step: 6,
@@ -1598,6 +1643,7 @@ function hydropathyToCSV(hydro) {
 
 /**
  * Export mutation analysis as CSV.
+ * Uses explicit Heuristic Stability Index column names (not experimental ddG).
  * @param {object[]} mutations - Array of mutation objects
  * @returns {string} CSV string
  */
@@ -1606,19 +1652,19 @@ function mutationsToCSV(mutations) {
     position: m.position,
     wild_type: m.wt,
     mutant: m.mut,
-    ddG: m.ddG,
+    heuristic_stability_index: m.heuristicStabilityIndex ?? m.ddG,
     interpretation: m.interpretation,
-    ddG_hydropathy: m.components?.hydropathy ?? '',
-    ddG_volume: m.components?.volume ?? '',
-    ddG_charge: m.components?.charge ?? '',
-    ddG_secondary: m.components?.secondaryStructure ?? '',
-    ddG_special: m.components?.special ?? '',
+    hsi_hydropathy: m.components?.hydropathy ?? '',
+    hsi_volume: m.components?.volume ?? '',
+    hsi_charge: m.components?.charge ?? '',
+    hsi_secondary: m.components?.secondaryStructure ?? '',
+    hsi_special: m.components?.special ?? '',
     disruption_score: m.disruption?.score ?? '',
     disruption_severity: m.disruption?.severity ?? '',
   }));
   return toCSV(rows, [
-    'position', 'wild_type', 'mutant', 'ddG', 'interpretation',
-    'ddG_hydropathy', 'ddG_volume', 'ddG_charge', 'ddG_secondary', 'ddG_special',
+    'position', 'wild_type', 'mutant', 'heuristic_stability_index', 'interpretation',
+    'hsi_hydropathy', 'hsi_volume', 'hsi_charge', 'hsi_secondary', 'hsi_special',
     'disruption_score', 'disruption_severity',
   ]);
 }

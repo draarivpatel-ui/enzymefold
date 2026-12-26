@@ -146,6 +146,7 @@ const REQUIRED_FILES = [
   'manifest.json',
   'bundle.js',
   'package.json',
+  'LICENSE',
   'README.md',
   'DEVPOST_SUBMISSION_PACK.md',
   '.nojekyll',

@@ -51,6 +51,7 @@ function hydropathyToCSV(hydro) {
 
 /**
  * Export mutation analysis as CSV.
+ * Uses explicit Heuristic Stability Index column names (not experimental ddG).
  * @param {object[]} mutations - Array of mutation objects
  * @returns {string} CSV string
  */
@@ -59,19 +60,19 @@ function mutationsToCSV(mutations) {
     position: m.position,
     wild_type: m.wt,
     mutant: m.mut,
-    ddG: m.ddG,
+    heuristic_stability_index: m.heuristicStabilityIndex ?? m.ddG,
     interpretation: m.interpretation,
-    ddG_hydropathy: m.components?.hydropathy ?? '',
-    ddG_volume: m.components?.volume ?? '',
-    ddG_charge: m.components?.charge ?? '',
-    ddG_secondary: m.components?.secondaryStructure ?? '',
-    ddG_special: m.components?.special ?? '',
+    hsi_hydropathy: m.components?.hydropathy ?? '',
+    hsi_volume: m.components?.volume ?? '',
+    hsi_charge: m.components?.charge ?? '',
+    hsi_secondary: m.components?.secondaryStructure ?? '',
+    hsi_special: m.components?.special ?? '',
     disruption_score: m.disruption?.score ?? '',
     disruption_severity: m.disruption?.severity ?? '',
   }));
   return toCSV(rows, [
-    'position', 'wild_type', 'mutant', 'ddG', 'interpretation',
-    'ddG_hydropathy', 'ddG_volume', 'ddG_charge', 'ddG_secondary', 'ddG_special',
+    'position', 'wild_type', 'mutant', 'heuristic_stability_index', 'interpretation',
+    'hsi_hydropathy', 'hsi_volume', 'hsi_charge', 'hsi_secondary', 'hsi_special',
     'disruption_score', 'disruption_severity',
   ]);
 }

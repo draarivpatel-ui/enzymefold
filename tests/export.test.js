@@ -140,14 +140,20 @@ describe('mutationsToCSV', () => {
     },
   ];
 
-  test('produces correct header', () => {
+  test('produces Heuristic Stability Index CSV header (no ddG columns)', () => {
     const csv = mutationsToCSV(sampleMutations);
     const header = csv.split('\n')[0];
     assert.ok(header.includes('position'));
     assert.ok(header.includes('wild_type'));
     assert.ok(header.includes('mutant'));
-    assert.ok(header.includes('ddG'));
+    assert.ok(header.includes('heuristic_stability_index'));
+    assert.ok(header.includes('hsi_hydropathy'));
+    assert.ok(header.includes('hsi_volume'));
+    assert.ok(header.includes('hsi_charge'));
+    assert.ok(header.includes('hsi_secondary'));
+    assert.ok(header.includes('hsi_special'));
     assert.ok(header.includes('interpretation'));
+    assert.ok(!header.includes('ddG'), 'CSV header should not label heuristic score as experimental ddG');
   });
 
   test('contains mutation data', () => {

@@ -5,19 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="EnzymeFold - Protein Point-Mutation Stability, Hydropathy & Michaelis-Menten Enzyme Kinetics Lab. Zero-backend, offline-first.">
   <meta name="theme-color" content="#1a1a2e">
-  <title>EnzymeFold | Protein Stability & Enzyme Kinetics Lab</title>
+  <title>EnzymeFold | Protein Stability &amp; Enzyme Kinetics Lab</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="manifest" href="manifest.json">
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#128300;</text></svg>">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Crect width='36' height='36' rx='8' fill='%230d9488'/%3E%3Cpath d='M10 7c8 4 8 8 0 11s-8 7 0 11M26 7c-8 4-8 8 0 11s8 7 0 11' fill='none' stroke='%23ffffff' stroke-width='2.4' stroke-linecap='round'/%3E%3Ccircle cx='18' cy='18' r='3' fill='%23fbbf24'/%3E%3C/svg%3E">
 </head>
 <body>
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
-        <span class="brand-icon">&#128300;</span>
+        <svg class="brand-icon" viewBox="0 0 36 36" width="32" height="32" aria-hidden="true">
+          <rect width="36" height="36" rx="8" fill="var(--accent)" opacity="0.14"/>
+          <path d="M10 7c8 4 8 7.5 0 11s-8 7 0 11" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M26 7c-8 4-8 7.5 0 11s8 7 0 11" fill="none" stroke="var(--helix-color)" stroke-width="2.4" stroke-linecap="round"/>
+          <line x1="12.5" y1="11.5" x2="23.5" y2="11.5" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round"/>
+          <line x1="12.5" y1="24.5" x2="23.5" y2="24.5" stroke="var(--text-muted)" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="18" cy="18" r="3.2" fill="var(--warning)"/>
+        </svg>
         <div class="brand-text">
           <h1>EnzymeFold</h1>
-          <p class="tagline">Protein Stability &amp; Enzyme Kinetics Lab</p>
         </div>
       </div>
       <div class="header-actions">
@@ -42,7 +48,6 @@
     <section id="panel-sequence" class="tab-panel active" role="tabpanel">
       <div class="panel-header">
         <h2>Sequence Analysis</h2>
-        <p>Enter a protein sequence to compute hydropathy, secondary structure, and physicochemical properties.</p>
       </div>
 
       <div class="input-group">
@@ -61,6 +66,8 @@
         </div>
         <button id="analyze-btn" class="btn btn-primary">Analyze Sequence</button>
       </div>
+
+      <div id="sequence-error" class="inline-error" role="alert" style="display:none;"></div>
 
       <div id="sequence-results" class="results-section" style="display:none;">
         <div class="stats-grid">
@@ -117,7 +124,6 @@
     <section id="panel-mutation" class="tab-panel" role="tabpanel">
       <div class="panel-header">
         <h2>Point Mutation Impact</h2>
-        <p>Compare wild-type vs mutant sequences to compute a Heuristic Stability Index (illustrative, non-experimental) and active-site disruption scores.</p>
       </div>
 
       <div class="mutation-inputs">
@@ -150,12 +156,14 @@
         <button id="compare-btn" class="btn btn-primary">Compare Sequences</button>
       </div>
 
-      <div class="disclaimer-note" style="font-size:0.8rem;color:var(--text-secondary);margin:0.5rem 0;padding:0.5rem;border-left:3px solid var(--warning);background:var(--bg-tertiary);">
+      <div id="mutation-error" class="inline-error" role="alert" style="display:none;"></div>
+
+      <div class="disclaimer-note">
         The mutation score is a <strong>Heuristic Stability Index</strong> (illustrative, non-experimental):
         an educational physicochemical score, <strong>not</strong> an experimental folding free energy measurement.
       </div>
 
-      <div id="mutation-results" class="results-section" style="display:none;" >
+      <div id="mutation-results" class="results-section" style="display:none;">
         <div id="mutation-panel">
           <h3>Mutation Summary</h3>
           <div class="stats-grid" id="mutation-summary"></div>
@@ -176,48 +184,63 @@
     <!-- Enzyme Kinetics Tab -->
     <section id="panel-kinetics" class="tab-panel" role="tabpanel">
       <div class="panel-header">
-        <h2>Michaelis-Menten Enzyme Kinetics</h2>
-        <p>Interactive enzyme kinetics simulator with inhibition models and Hill cooperativity. Hill and Inhibition are mutually exclusive modes.</p>
+        <h2>Enzyme Kinetics</h2>
       </div>
 
-      <div id="kinetics-mode-indicator" class="mode-indicator" style="padding:0.5rem 1rem;margin-bottom:1rem;border-radius:6px;background:var(--bg-tertiary);border-left:4px solid var(--accent);font-size:0.875rem;">
-        Active model: <strong id="kinetics-mode-name">Michaelis-Menten</strong>
-        <span id="kinetics-mode-note" style="color:var(--text-secondary);"></span>
+      <div class="kinetics-mode-bar">
+        <div class="segmented-control" id="kinetics-mode-selector" role="tablist" aria-label="Kinetics Mode">
+          <button type="button" class="segment-btn active" data-kinetics-mode="michaelis-menten" role="tab" aria-selected="true">Michaelis-Menten</button>
+          <button type="button" class="segment-btn" data-kinetics-mode="inhibition" role="tab" aria-selected="false">Inhibition</button>
+          <button type="button" class="segment-btn" data-kinetics-mode="hill" role="tab" aria-selected="false">Hill Cooperativity</button>
+        </div>
+        <div id="kinetics-preset-bar" class="kinetics-preset-bar" style="display:none;">
+          <span id="kinetics-preset-name" class="preset-badge"></span>
+          <div class="variant-toggle">
+            <button type="button" class="btn btn-secondary btn-sm active" id="kinetics-variant-wt">Wild-Type</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="kinetics-variant-mut">Mutant</button>
+          </div>
+        </div>
       </div>
+
+      <div id="kinetics-mode-indicator" class="mode-indicator">
+        Active model: <strong id="kinetics-mode-name">Michaelis-Menten</strong>
+        <span id="kinetics-mode-note" class="mode-note"></span>
+      </div>
+
+      <div id="kinetics-error" class="inline-error" role="alert" style="display:none;"></div>
 
       <div class="kinetics-controls">
         <div class="control-group">
-          <label for="vmax-input">V<sub>max</sub>: <span id="vmax-value">100</span> &mu;mol/min</label>
+          <label for="vmax-input"><span id="vmax-label">V<sub>max</sub></span>: <span id="vmax-value">100</span> <span id="vmax-unit">&mu;mol/min</span></label>
           <input type="range" id="vmax-input" min="1" max="500" step="1" value="100">
         </div>
-        <div class="control-group">
-          <label for="km-input">K<sub>m</sub>: <span id="km-value">5.0</span> mM</label>
-          <input type="range" id="km-input" min="0.1" max="50" step="0.1" value="5">
+        <div class="control-group" id="km-control-group">
+          <label for="km-input">K<sub>m</sub>: <span id="km-value">5.00</span> mM</label>
+          <input type="range" id="km-input" min="0.01" max="50" step="0.01" value="5">
         </div>
-        <div class="control-group">
+        <div class="control-group" id="kcat-control-group">
           <label for="kcat-input">k<sub>cat</sub>: <span id="kcat-value">50</span> s<sup>-1</sup></label>
           <input type="range" id="kcat-input" min="1" max="500" step="1" value="50">
         </div>
       </div>
 
-      <div class="inhibition-section">
-        <h3>Inhibition Model</h3>
+      <div id="inhibition-controls" class="inhibition-section" style="display:none;">
+        <h3>Inhibition Parameters</h3>
         <div class="controls-row">
           <div class="control-group">
             <label for="inhibition-type">Inhibition Type</label>
             <select id="inhibition-type">
-              <option value="none">None (Michaelis-Menten)</option>
               <option value="competitive">Competitive</option>
               <option value="uncompetitive">Uncompetitive</option>
               <option value="noncompetitive">Non-competitive</option>
               <option value="mixed">Mixed</option>
             </select>
           </div>
-          <div class="control-group" id="inhibitor-conc-group" style="display:none;">
-            <label for="inhibitor-conc">[I]: <span id="inhibitor-conc-value">1.0</span> mM</label>
-            <input type="range" id="inhibitor-conc" min="0" max="20" step="0.1" value="1">
+          <div class="control-group" id="inhibitor-conc-group">
+            <label for="inhibitor-conc">[I]: <span id="inhibitor-conc-value">2.0</span> mM</label>
+            <input type="range" id="inhibitor-conc" min="0" max="20" step="0.1" value="2">
           </div>
-          <div class="control-group" id="ki-group" style="display:none;">
+          <div class="control-group" id="ki-group">
             <label for="ki-input">K<sub>i</sub>: <span id="ki-value">2.0</span> mM</label>
             <input type="range" id="ki-input" min="0.1" max="20" step="0.1" value="2">
           </div>
@@ -228,21 +251,16 @@
         </div>
       </div>
 
-      <div class="hill-section">
-        <h3>Hill Cooperativity</h3>
+      <div id="hill-controls" class="hill-section" style="display:none;">
+        <h3 id="hill-section-title">Hill Cooperativity Parameters</h3>
         <div class="controls-row">
-          <div class="control-group">
-            <label class="checkbox-label">
-              <input type="checkbox" id="hill-enabled"> Enable Hill equation
-            </label>
-          </div>
-          <div class="control-group" id="hill-params" style="display:none;">
+          <div class="control-group" id="hill-params">
             <label for="hill-n">n<sub>H</sub>: <span id="hill-n-value">2.0</span></label>
             <input type="range" id="hill-n" min="0.5" max="4" step="0.1" value="2">
           </div>
-          <div class="control-group" id="hill-k05-group" style="display:none;">
-            <label for="hill-k05">K<sub>0.5</sub>: <span id="hill-k05-value">5.0</span> mM</label>
-            <input type="range" id="hill-k05" min="0.1" max="50" step="0.1" value="5">
+          <div class="control-group" id="hill-k05-group">
+            <label for="hill-k05"><span id="hill-k05-label">K<sub>0.5</sub></span>: <span id="hill-k05-value">5.00</span> <span id="hill-k05-unit">mM</span></label>
+            <input type="range" id="hill-k05" min="0.01" max="50" step="0.01" value="5">
           </div>
         </div>
       </div>
@@ -250,34 +268,44 @@
       <div class="kinetics-results">
         <div class="stats-grid">
           <div class="stat-card">
-            <span class="stat-label">V<sub>max</sub></span>
+            <span class="stat-label" id="kin-vmax-label">V<sub>max</sub></span>
             <span class="stat-value" id="kin-vmax">-</span>
+            <span class="stat-unit" id="kin-vmax-unit">&mu;mol/min</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">K<sub>m</sub></span>
+            <span class="stat-label" id="kin-km-label">K<sub>m</sub></span>
             <span class="stat-value" id="kin-km">-</span>
-            <span class="stat-unit">mM</span>
+            <span class="stat-unit" id="kin-km-unit">mM</span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">k<sub>cat</sub>/K<sub>m</sub></span>
+            <span class="stat-label" id="kin-eff-label">k<sub>cat</sub>/K<sub>m</sub></span>
             <span class="stat-value" id="kin-efficiency">-</span>
-            <span class="stat-unit">M<sup>-1</sup>s<sup>-1</sup></span>
+            <span class="stat-unit" id="kin-eff-unit">M<sup>-1</sup>s<sup>-1</sup></span>
           </div>
           <div class="stat-card">
-            <span class="stat-label">v at [S]=K<sub>m</sub></span>
+            <span class="stat-label" id="kin-vatkm-label">v at [S]=K<sub>m</sub></span>
             <span class="stat-value" id="kin-vatkM">-</span>
+            <span class="stat-unit" id="kin-vatkm-unit">&mu;mol/min</span>
           </div>
         </div>
 
         <div class="chart-section">
-          <h3>Michaelis-Menten Plot</h3>
+          <h3 id="mm-plot-title">Michaelis-Menten Plot</h3>
+          <div class="chart-legend" id="mm-legend">
+            <span class="legend-item"><span class="legend-line active-line"></span> <span id="mm-active-label">Active curve</span></span>
+            <span class="legend-item" id="mm-ref-legend" style="display:none;"><span class="legend-line ref-line"></span> <span id="mm-ref-label">Uninhibited / WT reference</span></span>
+          </div>
           <svg id="mm-svg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet"></svg>
         </div>
 
         <div class="chart-section">
           <h3>Lineweaver-Burk Plot (Double Reciprocal)</h3>
-          <div id="lb-nonlinear-warning" style="display:none;font-size:0.8rem;color:var(--warning);padding:0.5rem;margin-bottom:0.5rem;border-left:3px solid var(--warning);background:var(--bg-tertiary);">
-            Note: For Hill cooperativity with n<sub>H</sub> != 1, the double-reciprocal plot is <strong>nonlinear</strong>. Data points show the actual Hill 1/v vs 1/[S] curve.
+          <div id="lb-nonlinear-warning" class="warning-banner" style="display:none;">
+            Note: For Hill cooperativity with n<sub>H</sub> != 1, the double-reciprocal plot is <strong>nonlinear</strong>. The curve plots the actual Hill 1/v vs 1/[S] values.
+          </div>
+          <div class="chart-legend" id="lb-legend">
+            <span class="legend-item"><span class="legend-line active-line"></span> <span id="lb-active-label">Active model</span></span>
+            <span class="legend-item" id="lb-ref-legend" style="display:none;"><span class="legend-line ref-line"></span> <span id="lb-ref-label">Uninhibited / WT reference</span></span>
           </div>
           <svg id="lb-svg" viewBox="0 0 800 400" preserveAspectRatio="xMidYMid meet"></svg>
         </div>
@@ -288,7 +316,6 @@
     <section id="panel-presets" class="tab-panel" role="tabpanel">
       <div class="panel-header">
         <h2>Curated Biological Presets</h2>
-        <p>Four classic examples from biochemistry and molecular medicine.</p>
       </div>
       <div class="presets-grid" id="presets-grid"></div>
       <div id="preset-detail" class="preset-detail" style="display:none;">
@@ -314,7 +341,6 @@
     <section id="panel-export" class="tab-panel" role="tabpanel">
       <div class="panel-header">
         <h2>Export Data</h2>
-        <p>Download your analysis results as CSV or JSON.</p>
       </div>
       <div id="export-panel" class="export-grid">
         <div class="export-card">
@@ -328,7 +354,7 @@
         </div>
         <div class="export-card">
           <h3>Mutation Analysis</h3>
-          <p>Export stability index values, disruption scores, and component breakdowns.</p>
+          <p>Export Heuristic Stability Index values, disruption scores, and component breakdowns.</p>
           <div class="export-buttons">
             <button class="btn btn-secondary" data-export="mutations-csv">Mutations CSV</button>
             <button class="btn btn-secondary" data-export="mutation-json">Full JSON</button>
@@ -344,7 +370,7 @@
           </div>
         </div>
       </div>
-      <div id="export-status" class="export-status"></div>
+      <div id="export-status" class="export-status" role="status"></div>
     </section>
   </main>
 

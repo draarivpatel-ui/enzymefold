@@ -22,7 +22,7 @@ describe('Presets - Structure', () => {
     assert.ok(ids.includes('sickleCell'));
     assert.ok(ids.includes('g6pd'));
     assert.ok(ids.includes('lysozyme'));
-    assert.ok(ids.includes('lactase'));
+    assert.ok(ids.includes('carbonicAnhydrase'));
   });
 
   test('each preset has required fields', () => {
@@ -32,6 +32,7 @@ describe('Presets - Structure', () => {
       assert.ok(preset.description, 'missing description');
       assert.ok(preset.category, 'missing category');
       assert.ok(preset.reference, 'missing reference');
+      assert.ok(preset.uniprotId, 'missing uniprotId');
       assert.ok(preset.wildType, 'missing wildType');
       assert.ok(preset.mutant, 'missing mutant');
       assert.ok(preset.mutation, 'missing mutation');
@@ -57,14 +58,21 @@ describe('Presets - Structure', () => {
     }
   });
 
-  test('each preset has kinetics with wildType and mutant params', () => {
+  test('each preset has valid kinetics parameters matching its model mode', () => {
     for (const preset of Object.values(PRESETS)) {
       assert.ok(preset.kinetics.wildType);
       assert.ok(preset.kinetics.mutant);
       assert.ok(typeof preset.kinetics.wildType.Vmax === 'number');
-      assert.ok(typeof preset.kinetics.wildType.Km === 'number');
       assert.ok(typeof preset.kinetics.mutant.Vmax === 'number');
-      assert.ok(typeof preset.kinetics.mutant.Km === 'number');
+      if (preset.kinetics.mode === 'hill') {
+        assert.ok(typeof preset.kinetics.wildType.K05 === 'number');
+        assert.ok(typeof preset.kinetics.wildType.nH === 'number');
+        assert.ok(typeof preset.kinetics.mutant.K05 === 'number');
+        assert.ok(typeof preset.kinetics.mutant.nH === 'number');
+      } else {
+        assert.ok(typeof preset.kinetics.wildType.Km === 'number');
+        assert.ok(typeof preset.kinetics.mutant.Km === 'number');
+      }
     }
   });
 
@@ -112,16 +120,18 @@ describe('Presets - Sickle Cell', () => {
     assert.strictEqual(diffs, 1);
   });
 
-  test('hemoglobin beta sequence is 146 amino acids', () => {
+  test('hemoglobin beta sequence is 146 amino acids (UniProt P68871)', () => {
     assert.strictEqual(preset.wildType.sequence.length, 146);
+    assert.strictEqual(preset.uniprotId, 'P68871');
   });
 
-  test('mutant has lower Vmax than wild-type', () => {
-    assert.ok(preset.kinetics.mutant.Vmax < preset.kinetics.wildType.Vmax);
-  });
-
-  test('mutant has higher Km than wild-type', () => {
-    assert.ok(preset.kinetics.mutant.Km > preset.kinetics.wildType.Km);
+  test('modeled as cooperative oxygen-binding protein in Hill mode (no kcat)', () => {
+    assert.strictEqual(preset.kinetics.isEnzyme, false);
+    assert.strictEqual(preset.kinetics.mode, 'hill');
+    assert.strictEqual(preset.kinetics.wildType.kcat, null);
+    assert.strictEqual(preset.kinetics.mutant.kcat, null);
+    assert.ok(preset.kinetics.wildType.nH > 2.0 && preset.kinetics.wildType.nH < 3.5);
+    assert.ok(preset.kinetics.mutant.K05 > preset.kinetics.wildType.K05);
   });
 
   test('reference cites Pauling 1949', () => {
@@ -150,11 +160,17 @@ describe('Presets - G6PD', () => {
 
   test('mutant has significantly lower Vmax', () => {
     const ratio = preset.kinetics.mutant.Vmax / preset.kinetics.wildType.Vmax;
-    assert.ok(ratio < 0.5); // At least 50% reduction
+    assert.ok(ratio < 0.5);
   });
 
   test('active site context is set', () => {
     assert.strictEqual(preset.activeSiteContext.isActiveSite, true);
+  });
+
+  test('reference cites Beutler & Vulliamy (2002) Blood Cells, Molecules, and Diseases 28(2):93-103', () => {
+    assert.ok(preset.reference.includes('Beutler & Vulliamy'));
+    assert.ok(preset.reference.includes('Blood Cells, Molecules, and Diseases'));
+    assert.ok(preset.reference.includes('28(2):93-103'));
   });
 
   test('learning points mention NADPH or oxidative', () => {
@@ -163,12 +179,21 @@ describe('Presets - G6PD', () => {
   });
 });
 
-// ---- Lysozyme preset ----
-describe('Presets - Lysozyme', () => {
+// ---- Lysozyme (HEWL) preset ----
+describe('Presets - Hen Egg White Lysozyme (HEWL)', () => {
   const preset = PRESETS.lysozyme;
 
-  test('name mentions Lysozyme', () => {
-    assert.ok(preset.name.includes('Lysozyme'));
+  test('name accurately identifies Hen Egg White Lysozyme (Gallus gallus, HEWL)', () => {
+    assert.ok(preset.name.includes('Hen Egg White Lysozyme'));
+    assert.ok(preset.name.includes('Gallus gallus'));
+    assert.ok(preset.name.includes('HEWL'));
+  });
+
+  test('sequence is exact 129 aa mature HEWL (UniProt P00698) with Glu35 and Asp52', () => {
+    assert.strictEqual(preset.uniprotId, 'P00698');
+    assert.strictEqual(preset.wildType.sequence.length, 129);
+    assert.strictEqual(preset.wildType.sequence[34], 'E'); // Glu35
+    assert.strictEqual(preset.wildType.sequence[51], 'D'); // Asp52
   });
 
   test('mutation is D52E', () => {
@@ -192,41 +217,60 @@ describe('Presets - Lysozyme', () => {
     assert.ok(mutEff < wtEff);
   });
 
+  test('reference cites Blake et al. (1965) and Malcolm et al. (1989)', () => {
+    assert.ok(preset.reference.includes('Blake et al. (1965)'));
+    assert.ok(preset.reference.includes('Malcolm et al. (1989)'));
+    assert.ok(!preset.reference.includes('Canfield'));
+  });
+
   test('learning points mention catalytic residues', () => {
     const text = preset.learningPoints.join(' ').toLowerCase();
-    assert.ok(text.includes('catalytic') || text.includes('asp') || text.includes('glu'));
+    assert.ok(text.includes('catalytic') || text.includes('asp52') || text.includes('glu35'));
   });
 });
 
-// ---- Lactase preset ----
-describe('Presets - Lactase', () => {
-  const preset = PRESETS.lactase;
+// ---- Human Carbonic Anhydrase II preset ----
+describe('Presets - Human Carbonic Anhydrase II (CA II)', () => {
+  const preset = PRESETS.carbonicAnhydrase;
 
-  test('name mentions Lactase', () => {
-    assert.ok(preset.name.includes('Lactase'));
+  test('name identifies Human Carbonic Anhydrase II H94A', () => {
+    assert.ok(preset.name.includes('Carbonic Anhydrase II'));
+    assert.ok(preset.name.includes('H94A'));
   });
 
-  test('mutation is E92A (fragment numbering)', () => {
-    assert.strictEqual(preset.mutation.wt, 'E');
+  test('sequence is exact 260 aa canonical UniProt P00918 with Zn triad His94/His96/His119 and His64', () => {
+    assert.strictEqual(preset.uniprotId, 'P00918');
+    assert.strictEqual(preset.wildType.sequence.length, 260);
+    assert.strictEqual(preset.wildType.sequence[63], 'H'); // His64 proton shuttle
+    assert.strictEqual(preset.wildType.sequence[93], 'H'); // His94 Zn ligand
+    assert.strictEqual(preset.wildType.sequence[95], 'H'); // His96 Zn ligand
+    assert.strictEqual(preset.wildType.sequence[118], 'H'); // His119 Zn ligand
+  });
+
+  test('mutation is H94A', () => {
+    assert.strictEqual(preset.mutation.wt, 'H');
     assert.strictEqual(preset.mutation.mut, 'A');
-    assert.strictEqual(preset.mutation.position, 92);
+    assert.strictEqual(preset.mutation.position, 94);
   });
 
   test('is marked as catalytic', () => {
     assert.strictEqual(preset.activeSiteContext.isCatalytic, true);
+    assert.strictEqual(preset.activeSiteContext.isActiveSite, true);
   });
 
-  test('mutant has much higher Km (reduced affinity)', () => {
-    assert.ok(preset.kinetics.mutant.Km > preset.kinetics.wildType.Km * 2);
-  });
-
-  test('mutant has much lower Vmax', () => {
+  test('mutant has higher Km and much lower Vmax', () => {
+    assert.ok(preset.kinetics.mutant.Km >= preset.kinetics.wildType.Km * 2);
     assert.ok(preset.kinetics.mutant.Vmax < preset.kinetics.wildType.Vmax * 0.5);
   });
 
-  test('learning points mention lactose', () => {
+  test('reference cites Lindskog (1997) and Christianson & Fierke (1996)', () => {
+    assert.ok(preset.reference.includes('Lindskog (1997)'));
+    assert.ok(preset.reference.includes('Christianson & Fierke (1996)'));
+  });
+
+  test('learning points mention zinc triad', () => {
     const text = preset.learningPoints.join(' ').toLowerCase();
-    assert.ok(text.includes('lactose'));
+    assert.ok(text.includes('zn(ii)') || text.includes('zinc'));
   });
 });
 
@@ -243,7 +287,7 @@ describe('getPreset', () => {
   });
 
   test('returns all 4 presets by their ids', () => {
-    for (const id of ['sickleCell', 'g6pd', 'lysozyme', 'lactase']) {
+    for (const id of ['sickleCell', 'g6pd', 'lysozyme', 'carbonicAnhydrase']) {
       assert.ok(getPreset(id), `Failed for ${id}`);
     }
   });
@@ -304,8 +348,13 @@ describe('Guided Demo', () => {
     assert.ok(desc.includes('mutation') || desc.includes('stability'));
   });
 
-  test('step 5 references kinetics', () => {
+  test('step 5 loads a true enzyme preset (not hemoglobin) into kinetics', () => {
     assert.ok(GUIDED_DEMO[4].description.toLowerCase().includes('kinetics'));
+    assert.strictEqual(GUIDED_DEMO[4].demoAction.type, 'preset');
+    assert.strictEqual(GUIDED_DEMO[4].demoAction.loadInto, 'kinetics');
+    const step5Preset = getPreset(GUIDED_DEMO[4].demoAction.presetId);
+    assert.ok(step5Preset, 'Step 5 preset must exist');
+    assert.strictEqual(step5Preset.kinetics.isEnzyme, true);
   });
 
   test('step 6 references export', () => {
@@ -335,7 +384,7 @@ describe('Guided Demo', () => {
   });
 
   test('preset actions reference valid presets and load targets', () => {
-    const validPresets = ['sickleCell', 'g6pd', 'lysozyme', 'lactase'];
+    const validPresets = ['sickleCell', 'g6pd', 'lysozyme', 'carbonicAnhydrase'];
     const validLoadInto = ['sequence', 'mutation', 'kinetics'];
     for (const step of GUIDED_DEMO) {
       if (step.demoAction.type === 'preset') {
@@ -346,7 +395,6 @@ describe('Guided Demo', () => {
   });
 
   test('highlight targets reference valid element IDs', () => {
-    // These are the IDs used in index.html
     const validTargets = [
       null, 'seq-input', 'hydropathy-chart',
       'mutation-panel', 'tab-kinetics', 'export-panel',
@@ -359,8 +407,6 @@ describe('Guided Demo', () => {
   });
 
   test('every demo step triggers a live action (tab switch or preset load)', () => {
-    // Regression test: each step must have a demoAction that causes
-    // visible computation or tab switching, not just a scroll.
     for (const step of GUIDED_DEMO) {
       assert.ok(step.demoAction, `Step ${step.step} missing demoAction`);
       assert.ok(
@@ -415,28 +461,30 @@ describe('Presets - Kinetics Validity', () => {
     }
   });
 
-  test('all Km values are positive', () => {
+  test('all enzyme Km and kcat values are positive and match Vmax = kcat * [E]', () => {
     for (const preset of Object.values(PRESETS)) {
-      assert.ok(preset.kinetics.wildType.Km > 0);
-      assert.ok(preset.kinetics.mutant.Km > 0);
-    }
-  });
-
-  test('all kcat values are positive', () => {
-    for (const preset of Object.values(PRESETS)) {
-      assert.ok(preset.kinetics.wildType.kcat > 0);
-      assert.ok(preset.kinetics.mutant.kcat > 0);
-    }
-  });
-
-  test('Vmax equals kcat * enzymeConc for each preset', () => {
-    for (const preset of Object.values(PRESETS)) {
+      if (preset.kinetics.isEnzyme === false) continue;
       const wt = preset.kinetics.wildType;
-      const expected = wt.kcat * wt.enzymeConc;
-      assert.ok(Math.abs(wt.Vmax - expected) < 0.01, `${preset.id} WT Vmax mismatch`);
       const mut = preset.kinetics.mutant;
-      const expectedMut = mut.kcat * mut.enzymeConc;
-      assert.ok(Math.abs(mut.Vmax - expectedMut) < 0.01, `${preset.id} MUT Vmax mismatch`);
+      assert.ok(wt.Km > 0, `${preset.id} WT Km must be positive`);
+      assert.ok(mut.Km > 0, `${preset.id} MUT Km must be positive`);
+      assert.ok(wt.kcat > 0, `${preset.id} WT kcat must be positive`);
+      assert.ok(mut.kcat > 0, `${preset.id} MUT kcat must be positive`);
+      assert.ok(Math.abs(wt.Vmax - wt.kcat * wt.enzymeConc) < 0.01, `${preset.id} WT Vmax mismatch`);
+      assert.ok(Math.abs(mut.Vmax - mut.kcat * mut.enzymeConc) < 0.01, `${preset.id} MUT Vmax mismatch`);
+    }
+  });
+
+  test('all cooperative binding presets have valid K05, nH, and null kcat', () => {
+    for (const preset of Object.values(PRESETS)) {
+      if (preset.kinetics.isEnzyme !== false) continue;
+      assert.strictEqual(preset.kinetics.mode, 'hill');
+      assert.ok(preset.kinetics.wildType.K05 > 0);
+      assert.ok(preset.kinetics.wildType.nH > 0);
+      assert.strictEqual(preset.kinetics.wildType.kcat, null);
+      assert.ok(preset.kinetics.mutant.K05 > 0);
+      assert.ok(preset.kinetics.mutant.nH > 0);
+      assert.strictEqual(preset.kinetics.mutant.kcat, null);
     }
   });
 });
